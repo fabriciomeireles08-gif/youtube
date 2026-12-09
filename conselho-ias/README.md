@@ -18,7 +18,7 @@ npm test
 - `@agente` para direcionar, exclusão de participantes, limite de rodadas, interromper, retomar sem cobrança duplicada, solicitar revisão.
 - Agentes editáveis (Eva, GPT, Claude, Grok, Codex, Gemini) e provedores compatíveis adicionáveis.
 - Projetos isolados com salas, sessões, biblioteca de arquivos, memória versionada (fatos, regras, decisões, fontes), busca textual e por similaridade, exportação.
-- Política de dados por projeto × provedor, limites de gasto (sessão, projeto, provedor), custo estimado e real, auditoria imutável.
+- Política de dados por projeto × provedor, tetos de gasto padrão sempre ativos (sessão US$ 1, projeto US$ 10/mês, provedor US$ 20/mês; configuráveis), custo estimado e real, auditoria imutável.
 - Tema claro/escuro, responsivo, português.
 
 ## Documentação

@@ -4,10 +4,15 @@
   "private": true,
   "description": "Conselho de IAs — workspace privado de colaboração entre modelos de IA",
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18.0 <25"
+  },
   "scripts": {
+    "prestart": "node scripts/verificar-node.mjs",
     "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "predefinir-senha": "node scripts/verificar-node.mjs",
     "definir-senha": "node --disable-warning=ExperimentalWarning scripts/definir-senha.ts",
+    "pretest": "node scripts/verificar-node.mjs",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
   },
   "dependencies": {

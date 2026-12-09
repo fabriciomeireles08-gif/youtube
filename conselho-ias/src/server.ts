@@ -1,3 +1,4 @@
+import '../scripts/verificar-node.mjs'; // checagem de versão do Node (primeiro import: falha com mensagem clara)
 import http from 'node:http';
 import { carregarEnv, lerConfiguracao } from './config.ts';
 import { abrirBanco } from './db.ts';

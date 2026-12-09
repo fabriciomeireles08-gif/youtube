@@ -3,7 +3,7 @@ import { agora, json, transacao, type Banco } from '../db.ts';
 import { indexar } from '../dominio/busca.ts';
 import { coordenador, listarAgentes, obterProvedor, type Agente } from '../dominio/configuracao.ts';
 import { ErroNegocio, invalido, naoEncontrado, texto } from '../dominio/erros.ts';
-import { conferirLimites, custo, estimarTokens, preco } from '../dominio/orcamento.ts';
+import { bloqueioDePreco, conferirLimites, custo, estimarTokens, preco, type Preco } from '../dominio/orcamento.ts';
 import { obterProjeto, obterSessao } from '../dominio/workspace.ts';
 import { situacaoProvedor, type FabricaAdaptador, type Situacao } from '../provedores/registro.ts';
 import { classificarErro, type MensagemModelo } from '../provedores/tipos.ts';
@@ -300,15 +300,22 @@ export class Orquestrador {
     const mensagens = real ? construir(ctx) : [];
 
     let estimado: number | null = null;
+    let precoUsado: Preco | undefined; // preço vigente fixado no início da chamada (também usado no custo real)
     if (real) {
       const p = preco(this.db, agente.provedor_id, agente.modelo);
+      precoUsado = p;
       if (!p) {
-        anunciar(inserir('real', 'bloqueada', { erro: `Preço do modelo ${agente.modelo} não cadastrado: cadastre-o em Integrações antes do uso real (necessário para controlar gastos).` }));
+        anunciar(inserir('real', 'bloqueada', { erro: `Preço vigente do modelo ${agente.modelo} não cadastrado: cadastre-o em Integrações antes do uso real (necessário para controlar gastos).` }));
         return null;
       }
       const entrada = estimarTokens(sistema + mensagens.map((m) => m.texto).join('\n'));
+      const bloqueioPreco = bloqueioDePreco(p, entrada);
+      if (bloqueioPreco) {
+        anunciar(inserir('real', 'bloqueada', { erro: bloqueioPreco, estimado: 0 }));
+        return null;
+      }
       estimado = custo(p, entrada, agente.max_tokens_saida);
-      const bloqueio = conferirLimites(this.db, { sessaoId: ex.sessao_id, projetoId: projeto.id, provedorId: agente.provedor_id, estimativa: estimado });
+      const bloqueio = conferirLimites(this.db, this.cfg, { sessaoId: ex.sessao_id, projetoId: projeto.id, provedorId: agente.provedor_id, estimativa: estimado });
       if (bloqueio) {
         anunciar(inserir('real', 'bloqueada', { erro: bloqueio, estimado: 0 }));
         return null;
@@ -339,8 +346,10 @@ export class Orquestrador {
         tokensEntrada = r.tokensEntrada ?? null;
         tokensSaida = r.tokensSaida ?? null;
         aviso = r.aviso;
-        const p = preco(this.db, agente.provedor_id, agente.modelo);
-        if (p && tokensEntrada !== null && tokensSaida !== null) custoReal = custo(p, tokensEntrada, tokensSaida);
+        if (precoUsado && tokensEntrada !== null && tokensSaida !== null) {
+          const c = custo(precoUsado, tokensEntrada, tokensSaida);
+          custoReal = Number.isFinite(c) ? c : null; // sem tarifa para o tamanho real: fica a estimativa (nunca subestima)
+        }
       } else {
         await transmitirDemo(demo(), this.cfg.atrasoDemonstracaoMs, sinalChamada, aoTexto);
       }

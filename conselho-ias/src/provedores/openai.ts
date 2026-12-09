@@ -7,7 +7,7 @@ export class AdaptadorResponses implements Adaptador {
   private cliente: OpenAI;
   constructor(tipo: 'openai' | 'xai', chave: string, baseURL?: string | null, cliente?: OpenAI) {
     this.tipo = tipo;
-    this.cliente = cliente ?? new OpenAI({ apiKey: chave, baseURL: baseURL || undefined, maxRetries: 2, timeout: 10 * 60_000 });
+    this.cliente = cliente ?? new OpenAI({ apiKey: chave, baseURL: baseURL || undefined, maxRetries: 0, timeout: 10 * 60_000 });
   }
 
   async gerar(p: PedidoModelo): Promise<RespostaModelo> {
@@ -55,7 +55,7 @@ export class AdaptadorCompativel implements Adaptador {
   readonly tipo = 'openai_compat';
   private cliente: OpenAI;
   constructor(chave: string, baseURL: string, cliente?: OpenAI) {
-    this.cliente = cliente ?? new OpenAI({ apiKey: chave || 'sem-chave', baseURL, maxRetries: 2, timeout: 10 * 60_000 });
+    this.cliente = cliente ?? new OpenAI({ apiKey: chave || 'sem-chave', baseURL, maxRetries: 0, timeout: 10 * 60_000 });
   }
 
   async gerar(p: PedidoModelo): Promise<RespostaModelo> {

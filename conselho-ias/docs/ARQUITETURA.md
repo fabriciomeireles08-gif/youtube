@@ -6,7 +6,7 @@ O Conselho de IAs é um workspace web privado em que vários modelos de IA traba
 
 | Camada | MVP (entregue) | Alvo de produção (etapas 2–4) |
 |---|---|---|
-| Linguagem | TypeScript executado direto pelo Node.js 22 (sem etapa de build) | TypeScript com `tsc --noEmit` no CI |
+| Linguagem | TypeScript executado direto pelo Node.js 22.18–24 (sem etapa de build) | TypeScript com `tsc --noEmit` no CI |
 | Backend | Node.js `http` + módulos de domínio desacoplados | Mesmo núcleo; Fastify/Hono se a API crescer |
 | Banco | SQLite nativo (`node:sqlite`) + FTS5 | PostgreSQL 16 + `pgvector` + `tsvector` |
 | Fila | Orquestrador em processo com idempotência e retomada | `pg-boss` (fila sobre o próprio Postgres) |
@@ -103,10 +103,10 @@ interface Adaptador { tipo: string; gerar(p: PedidoModelo): Promise<RespostaMode
 
 | Provedor | SDK / API | Observações |
 |---|---|---|
-| Anthropic | `@anthropic-ai/sdk`, Messages API com streaming | Modelos 5.x recebem fallback de recusa no servidor (`fallbacks: "default"`) e esforço `medium` explícito |
-| OpenAI | `openai`, Responses API com streaming | GPT e Codex são agentes sobre a mesma conta |
+| Anthropic | `@anthropic-ai/sdk`, Messages API com streaming | `maxRetries: 0`; fallback server-side **desativado** (outro modelo responderia fora do preço/teto); esforço `medium` explícito nos modelos 5.x |
+| OpenAI | `openai`, Responses API com streaming | `maxRetries: 0`; GPT e Codex são agentes sobre a mesma conta |
 | xAI | `openai` com `baseURL https://api.x.ai/v1`, Responses API | Confiança média na compatibilidade total da Responses API do xAI; validar na etapa de ativação |
-| Gemini | `@google/genai`, `generateContentStream` | Agente cadastrado inativo por padrão |
+| Gemini | `@google/genai`, `generateContentStream` | Agente inativo por padrão; 1 tentativa e sem continuação automática; raciocínio cobrado como saída |
 | Compatível | `openai`, Chat Completions | Outros fornecedores compatíveis em hosts HTTPS da allow-list (ver SEGURANCA.md). Modelos locais (localhost/IP) são recusados por segurança |
 
 **Codex:** no MVP, "Codex" é um agente do workspace que usa a API da OpenAI com o modelo `gpt-5.3-codex`. Integração com o **Codex CLI/agente** (execução de código em sandbox) foi avaliada e fica para a etapa 4, pelo mecanismo oficial disponível na época (SDK/servidor MCP do Codex), sempre com aprovação humana por ação. Não há acesso automático às memórias ou ferramentas das assinaturas ChatGPT/Claude.ai/Grok.
@@ -115,7 +115,7 @@ interface Adaptador { tipo: string; gerar(p: PedidoModelo): Promise<RespostaMode
 
 - Chaves só em variáveis de ambiente do servidor; nunca no banco, na tela, nos logs ou na auditoria (redação automática de padrões de chave).
 - Três travas antes de qualquer chamada paga: chave + `CONSELHO_PERMITIR_CHAMADAS_PAGAS=sim` + autorização por provedor (digitando AUTORIZO, auditada).
-- Sessão por cookie `HttpOnly`/`SameSite=Strict`, senha com scrypt, bloqueio após 5 tentativas, expiração por inatividade.
+- Sessão por cookie `HttpOnly`/`SameSite=Strict`, senha com scrypt, bloqueio após 5 tentativas (persistido; por cliente atrás de proxy configurado), expiração por inatividade.
 - CSRF: cabeçalho próprio obrigatório + conferência de origem. CSP sem scripts/estilos inline.
 - Prompt injection: conteúdo externo sempre em `<conteudo_nao_confiavel>`, delimitadores neutralizados, detector heurístico com alerta, agentes sem ferramentas de ação.
 - Isolamento: toda consulta de contexto filtra por projeto; política de dados por projeto × provedor (padrão: só pergunta e histórico).

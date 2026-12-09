@@ -9,18 +9,35 @@ const PROVEDORES = [
   { id: 'gemini', nome: 'Google (Gemini)', tipo: 'gemini', base_url: null, variavel: 'GEMINI_API_KEY' },
 ];
 
-/** Preços de referência (USD por milhão de tokens), com fonte e data. Conferir antes de autorizar uso real. */
-const PRECOS = [
-  ['anthropic', 'claude-opus-5-5', 4, 20, 'Tabela de modelos Anthropic (documentação oficial)'],
-  ['anthropic', 'claude-sonnet-5-5', 2, 10, 'Tabela de modelos Anthropic (documentação oficial)'],
-  ['anthropic', 'claude-haiku-5-5', 0.1, 0.5, 'Tabela de modelos Anthropic (documentação oficial)'],
-  ['openai', 'gpt-6.2-sol', 2, 10, 'developers.openai.com/api/docs/pricing'],
-  ['openai', 'gpt-6.2-astra', 8, 40, 'developers.openai.com/api/docs/pricing'],
-  ['openai', 'gpt-5.3-codex', 1.75, 14, 'developers.openai.com/api/docs/pricing'],
-  ['xai', 'grok-4.7', 2, 6, 'docs.grok.com/developers/models (até 200 mil tokens de entrada)'],
-  ['gemini', 'gemini-3.8-flash', 0.75, 3.75, 'ai.google.dev/gemini-api/docs/pricing (válido até 31/12/2026)'],
-  ['gemini', 'gemini-4-argon', 4, 20, 'ai.google.dev/gemini-api/docs/pricing (a partir de 01/12/2026)'],
-] as const;
+/**
+ * Preços de referência (USD por milhão de tokens), com fonte, data e grau de confiança. Conferir antes de autorizar uso real.
+ * Prompt longo (OpenAI > 272 mil tokens de entrada; xAI >= 200 mil): a requisição inteira usa a tarifa longa.
+ * `limiar` = "a partir de N tokens de entrada" (OpenAI ">272k" => 272001).
+ */
+interface PrecoSemente {
+  prov: string; modelo: string; ent: number; sai: number; fonte: string;
+  limiar?: number; entLonga?: number; saiLonga?: number;
+}
+const PRECOS: PrecoSemente[] = [
+  { prov: 'anthropic', modelo: 'claude-opus-5-5', ent: 4, sai: 20, fonte: 'Tabela de modelos Anthropic (platform.claude.com/docs/en/models/opus-5-5/overview)' },
+  { prov: 'anthropic', modelo: 'claude-sonnet-5-5', ent: 2, sai: 10, fonte: 'Tabela de modelos Anthropic (documentação oficial)' },
+  { prov: 'anthropic', modelo: 'claude-haiku-5-5', ent: 0.1, sai: 0.5, fonte: 'Tabela de modelos Anthropic (documentação oficial)' },
+  { prov: 'openai', modelo: 'gpt-6.2-sol', ent: 2, sai: 10, limiar: 272001, entLonga: 4, saiLonga: 15, fonte: 'developers.openai.com/api/docs/pricing; prompt >272k: US$4/15 (conferido via agregadores)' },
+  { prov: 'openai', modelo: 'gpt-6.2-astra', ent: 8, sai: 40, limiar: 272001, entLonga: 16, saiLonga: 60, fonte: 'developers.openai.com/api/docs/pricing; prompt >272k: US$16/60 (conferido via agregadores)' },
+  { prov: 'openai', modelo: 'gpt-5.3-codex', ent: 1.75, sai: 14, fonte: 'developers.openai.com/api/docs/pricing (tarifa única; fonte secundária indica aposentadoria em 01/04/2027)' },
+  { prov: 'xai', modelo: 'grok-4.7', ent: 2, sai: 6, limiar: 200000, entLonga: 4, saiLonga: 12, fonte: 'x.ai/docs/developers/pricing (<200k: US$2/6; >=200k: US$4/12 para a requisição inteira)' },
+  { prov: 'gemini', modelo: 'gemini-3.8-flash', ent: 0.75, sai: 3.75, fonte: 'ai.google.dev/gemini-api/docs/pricing (válido até 31/12/2026)' },
+  { prov: 'gemini', modelo: 'gemini-4-argon', ent: 4, sai: 20, fonte: 'ai.google.dev/gemini-api/docs/pricing (a partir de 01/12/2026)' },
+];
+
+/** Mudanças de preço datadas. Marcadas como fonte SECUNDÁRIA/hipótese até conferência na página oficial. */
+const PRECOS_FUTUROS = [
+  {
+    prov: 'gemini', modelo: 'gemini-3.8-flash', de: '2027-01-01', ent: 1.5, sai: 7.5, confianca: 'secundaria',
+    fonte: 'FONTE SECUNDÁRIA (hourtick.com, bearly.ai, eesel.ai; 04–09/12/2026): dobra em 01/01/2027. Hipótese até conferir em ai.google.dev/gemini-api/docs/pricing',
+    encerra: { ate: '2026-12-31' },
+  },
+];
 
 const AGENTES = [
   {
@@ -65,8 +82,22 @@ export function semear(db: Banco): void {
       db.prepare(`INSERT OR IGNORE INTO provedor (id, nome, tipo, base_url, variavel_chave, criado_em) VALUES (?, ?, ?, ?, ?, ?)`)
         .run(p.id, p.nome, p.tipo, p.base_url, p.variavel, ag);
     }
-    for (const [prov, modelo, ent, sai, fonte] of PRECOS) {
-      db.prepare(`INSERT OR IGNORE INTO modelo_preco VALUES (?, ?, ?, ?, ?, ?)`).run(prov, modelo, ent, sai, fonte, CONSULTA);
+    for (const x of PRECOS) {
+      db.prepare(`INSERT OR IGNORE INTO modelo_preco (provedor_id, modelo, entrada_usd_mtok, saida_usd_mtok, limiar_entrada_tokens, entrada_longa_usd_mtok, saida_longa_usd_mtok, fonte, consultado_em)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(x.prov, x.modelo, x.ent, x.sai, x.limiar ?? null, x.entLonga ?? null, x.saiLonga ?? null, x.fonte, CONSULTA);
+      // Bancos criados antes da tarifa de prompt longo: completa a linha de semente, sem sobrescrever o que o usuário definiu.
+      if (x.limiar) {
+        db.prepare(`UPDATE modelo_preco SET limiar_entrada_tokens = ?, entrada_longa_usd_mtok = ?, saida_longa_usd_mtok = ?
+                    WHERE provedor_id = ? AND modelo = ? AND vigente_de = '2000-01-01' AND limiar_entrada_tokens IS NULL`)
+          .run(x.limiar, x.entLonga ?? null, x.saiLonga ?? null, x.prov, x.modelo);
+      }
+    }
+    for (const f of PRECOS_FUTUROS) {
+      db.prepare(`UPDATE modelo_preco SET vigente_ate = ? WHERE provedor_id = ? AND modelo = ? AND vigente_de = '2000-01-01' AND vigente_ate IS NULL`)
+        .run(f.encerra.ate, f.prov, f.modelo);
+      db.prepare(`INSERT OR IGNORE INTO modelo_preco (provedor_id, modelo, vigente_de, entrada_usd_mtok, saida_usd_mtok, fonte, consultado_em, confianca)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(f.prov, f.modelo, f.de, f.ent, f.sai, f.fonte, CONSULTA, f.confianca);
     }
     for (const a of AGENTES) {
       db.prepare(`INSERT OR IGNORE INTO agente (id, nome, funcao, instrucoes, provedor_id, modelo, cor, coordenador, ativo, ordem, atualizado_em)

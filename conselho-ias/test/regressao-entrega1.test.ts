@@ -80,7 +80,7 @@ function mensagemTeste(db: any, sessaoId: number, status: string, origem = 'demo
 test('Migração 002 registrada e a 001 permanece aplicada', () => {
   const { db } = ambiente();
   const nomes = (db.prepare('SELECT nome FROM migracao ORDER BY nome').all() as any[]).map((m) => m.nome);
-  assert.deepEqual(nomes, ['001_inicial.sql', '002_imutabilidade_mensagem_sintese.sql']);
+  assert.deepEqual(nomes.slice(0, 2), ['001_inicial.sql', '002_imutabilidade_mensagem_sintese.sql']);
 });
 
 test('Mensagem finalizada: nenhuma coluna pode mudar (origem, status, custo, modelo, erro, tokens, conteudo...)', () => {

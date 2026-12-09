@@ -36,24 +36,31 @@ export function senhaDefinida(db: Banco): boolean {
 
 const hashToken = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 
-/** Limite de tentativas por origem: 5 falhas em 15 minutos bloqueiam por 15 minutos. */
-const tentativas = new Map<string, { falhas: number; desde: number }>();
+/**
+ * Limite de tentativas por origem: 5 falhas em 15 minutos bloqueiam por 15 minutos.
+ * O contador fica no banco (tabela login_tentativa): sobrevive a reinício do servidor.
+ * "Origem" = IP do cliente (ver origemDoCliente: atrás de proxy só vale X-Forwarded-For se configurado).
+ */
+const JANELA_MS = 15 * 60_000;
+const MAX_FALHAS = 5;
 
 export function entrar(db: Banco, senha: string, origem: string): { token: string } | { erro: string } {
-  const t = tentativas.get(origem);
-  if (t && t.falhas >= 5 && Date.now() - t.desde < 15 * 60_000) {
+  const t = db.prepare('SELECT falhas, desde_ms FROM login_tentativa WHERE origem = ?').get(origem) as { falhas: number; desde_ms: number } | undefined;
+  if (t && t.falhas >= MAX_FALHAS && Date.now() - t.desde_ms < JANELA_MS) {
     return { erro: 'Muitas tentativas. Aguarde 15 minutos.' };
   }
   const reg = db.prepare("SELECT valor FROM configuracao WHERE chave = 'senha_hash'").get() as { valor: string } | undefined;
   if (!reg) return { erro: 'Senha ainda não definida. Execute: npm run definir-senha' };
   if (typeof senha !== 'string' || !conferirSenha(senha, reg.valor)) {
-    const atual = t && Date.now() - t.desde < 15 * 60_000 ? t : { falhas: 0, desde: Date.now() };
-    atual.falhas++;
-    tentativas.set(origem, atual);
+    const dentro = t && Date.now() - t.desde_ms < JANELA_MS;
+    db.prepare(`INSERT INTO login_tentativa (origem, falhas, desde_ms) VALUES (?, 1, ?)
+                ON CONFLICT(origem) DO UPDATE SET falhas = ?, desde_ms = ?`)
+      .run(origem, Date.now(), dentro ? t.falhas + 1 : 1, dentro ? t.desde_ms : Date.now());
+    db.prepare('DELETE FROM login_tentativa WHERE desde_ms < ?').run(Date.now() - JANELA_MS);
     auditar(db, 'login.falha', origem);
     return { erro: 'Senha incorreta.' };
   }
-  tentativas.delete(origem);
+  db.prepare('DELETE FROM login_tentativa WHERE origem = ?').run(origem);
   const token = crypto.randomBytes(32).toString('base64url');
   const ag = agora();
   db.prepare('INSERT INTO sessao_login (token_hash, criado_em, expira_em, ultimo_uso) VALUES (?, ?, ?, ?)')

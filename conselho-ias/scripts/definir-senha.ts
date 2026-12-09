@@ -1,3 +1,4 @@
+import './verificar-node.mjs'; // checagem de versão do Node (primeiro import: falha com mensagem clara)
 import readline from 'node:readline';
 import { Writable } from 'node:stream';
 import { carregarEnv, lerConfiguracao } from '../src/config.ts';

@@ -11,7 +11,7 @@ const pedido = (deltas: string[]) => ({
   sinal: new AbortController().signal, aoTexto: (d: string) => deltas.push(d),
 });
 
-test('Anthropic: streaming de texto, uso de tokens, fallback de recusa e recusa tratada', async () => {
+test('Anthropic: streaming de texto, uso de tokens, sem fallback server-side e recusa tratada', async () => {
   let corpo: any;
   const fake: any = { beta: { messages: { stream: (c: any) => { corpo = c; const s: any = gerar([
     { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Olá ' } },
@@ -22,8 +22,10 @@ test('Anthropic: streaming de texto, uso de tokens, fallback de recusa e recusa 
   assert.equal(r.texto, 'Olá mundo');
   assert.deepEqual(deltas, ['Olá ', 'mundo']);
   assert.equal(r.tokensEntrada, 12);
-  assert.equal(corpo.fallbacks, 'default');
-  assert.deepEqual(corpo.betas, ['server-side-fallback-2026-07-01']);
+  // Entrega 2: fallback server-side DESATIVADO (outro modelo responderia cobrado fora do preço/teto cadastrado).
+  assert.equal(corpo.fallbacks, undefined);
+  assert.equal(corpo.betas, undefined);
+  assert.deepEqual(corpo.output_config, { effort: 'medium' });
   assert.equal(corpo.system, 'sys');
 
   const recusa: any = { beta: { messages: { stream: () => { const s: any = gerar([]); s.finalMessage = async () => ({ stop_reason: 'refusal' }); return s; } } } };

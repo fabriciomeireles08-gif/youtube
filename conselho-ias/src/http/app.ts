@@ -14,6 +14,7 @@ import * as ws from '../dominio/workspace.ts';
 import { Orquestrador } from '../orquestracao/conselho.ts';
 import type { FabricaAdaptador } from '../provedores/registro.ts';
 import { COOKIE, entrar, sair, senhaDefinida, validarSessao } from '../seguranca/auth.ts';
+import { origemDoCliente } from '../seguranca/origem.ts';
 import { erroSeguro } from '../seguranca/redacao.ts';
 import { INTEGRACOES } from './integracoes.ts';
 
@@ -79,6 +80,7 @@ export function criarApp(o: OpcoesApp) {
   rota('GET', '/api/estado', () => ({
     modoDemonstracao: cfg.modoDemonstracao,
     chamadasPagasPermitidas: cfg.permitirChamadasPagas,
+    limitesPadrao: { sessao_usd: cfg.limiteSessaoUsd, projeto_mensal_usd: cfg.limiteProjetoMensalUsd, provedor_mensal_usd: cfg.limiteProvedorMensalUsd },
     agentes: conf.listarAgentes(db),
     provedores: conf.listarProvedores(db, cfg, env),
   }));
@@ -179,7 +181,7 @@ export function criarApp(o: OpcoesApp) {
       if (url.pathname === '/api/login' && req.method === 'POST') {
         validarOrigem(req);
         const corpo = await lerCorpo(req, 10_000);
-        const r = entrar(db, corpo.senha, req.socket.remoteAddress ?? '?');
+        const r = entrar(db, corpo.senha, origemDoCliente(req.socket.remoteAddress, req.headers['x-forwarded-for'], cfg));
         if ('erro' in r) return enviarJson(res, 401, { erro: r.erro });
         res.setHeader('Set-Cookie', `${COOKIE}=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${cfg.cookieSeguro ? '; Secure' : ''}`);
         return enviarJson(res, 200, { ok: true });
