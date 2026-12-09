@@ -117,7 +117,8 @@ interface Adaptador { tipo: string; gerar(p: PedidoModelo): Promise<RespostaMode
 - Três travas antes de qualquer chamada paga: chave + `CONSELHO_PERMITIR_CHAMADAS_PAGAS=sim` + autorização por provedor (digitando AUTORIZO, auditada).
 - Sessão por cookie `HttpOnly`/`SameSite=Strict`, senha com scrypt, bloqueio após 5 tentativas (persistido; por cliente atrás de proxy configurado), expiração por inatividade.
 - CSRF: cabeçalho próprio obrigatório + conferência de origem. CSP sem scripts/estilos inline.
-- Prompt injection: conteúdo externo sempre em `<conteudo_nao_confiavel>`, delimitadores neutralizados, detector heurístico com alerta, agentes sem ferramentas de ação.
+- Prompt injection: conteúdo externo sempre em `<conteudo_nao_confiavel>`, delimitadores neutralizados, detector heurístico com alerta, agentes sem ferramentas de ação. Documento alertado não é enviado enquanto a política for `bloquear` (padrão).
+- Biblioteca: PDF e `.xlsx` extraídos no processo (sem binário nativo). O contexto leva os trechos FTS5 do mesmo projeto que casam com a pergunta, até o orçamento de caracteres.
 - Isolamento: toda consulta de contexto filtra por projeto; política de dados por projeto × provedor (padrão: só pergunta e histórico).
 
 ## 7. Caminho para PostgreSQL + pgvector

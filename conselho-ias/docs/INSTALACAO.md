@@ -8,11 +8,11 @@
 ```bash
 git clone <repositório> conselho-ias
 cd conselho-ias
-npm ci                      # instala as 3 dependências (versões travadas)
+npm ci                      # instala as dependências com versão travada (SDKs, pdfjs-dist 4.10.38 e exceljs 4.4.0)
 cp .env.example .env        # no Windows: copy .env.example .env
 npm run definir-senha       # senha de acesso (mín. 12 caracteres)
 npm start                   # http://127.0.0.1:3100
-npm test                    # 26 testes
+npm test                    # 78 testes
 ```
 
 O sistema abre em **modo demonstração**: tudo funciona, mas as respostas são textos fixos rotulados "DEMONSTRAÇÃO". Para respostas reais, siga a Etapa 1 do `PLANO_IMPLANTACAO.md`.
@@ -26,6 +26,11 @@ O sistema abre em **modo demonstração**: tudo funciona, mas as respostas são 
 | `CONSELHO_MODO_DEMONSTRACAO` | `sim` | `nao` mostra agentes sem conexão como indisponíveis. |
 | `CONSELHO_COOKIE_SEGURO` | `nao` | `sim` quando servido por HTTPS. |
 | `CONSELHO_LIMITE_UPLOAD_MB` | 15 | Tamanho máximo de arquivo. |
+| `CONSELHO_POLITICA_INJECAO` | `bloquear` | `alertar` envia documento com alerta de prompt injection (marcado como não confiável). Qualquer outro valor bloqueia. |
+| `CONSELHO_EXTRACAO_MAX_PAGINAS` | 40 | Teto de páginas de PDF. Valor inválido volta ao padrão. |
+| `CONSELHO_EXTRACAO_MAX_LINHAS` | 5000 | Teto de linhas de planilha. |
+| `CONSELHO_EXTRACAO_MAX_CARACTERES` | 200000 | Teto de caracteres guardados por arquivo. |
+| `CONSELHO_EXTRACAO_TEMPO_MS` | 8000 | Tempo máximo de uma extração. Estourou: `extracao=erro`. |
 | `CONSELHO_LIMITE_SESSAO_USD` | 1 | Teto padrão de gasto por sessão (acumulado), em US$. Vale quando a sessão não tem teto próprio. |
 | `CONSELHO_LIMITE_PROJETO_MES_USD` | 10 | Teto padrão por projeto **por mês** (São Paulo). |
 | `CONSELHO_LIMITE_PROVEDOR_MES_USD` | 20 | Teto padrão por provedor **por mês**. Valor inválido em qualquer um dos três = chamadas pagas bloqueadas. |
