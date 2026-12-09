@@ -203,7 +203,7 @@
     anexar(cab, [
       h('h2', { texto: s.titulo }),
       h('span', { class: 'mudo', texto: 'Rodadas: ' + s.limite_rodadas }),
-      h('span', { class: 'mudo', texto: 'Gasto real: ' + usd(E.detalhe.gasto_real_usd) + (s.limite_gasto_usd !== null ? ' / limite ' + usd(s.limite_gasto_usd) : '') }),
+      h('span', { class: 'mudo', texto: 'Gasto real: ' + usd(E.detalhe.gasto_real_usd) + ' / limite ' + usd(s.limite_gasto_usd !== null ? s.limite_gasto_usd : E.estado.limitesPadrao.sessao_usd) + (s.limite_gasto_usd !== null ? '' : ' (padrão)') }),
       h('button', { class: 'secundario', texto: 'Limites', onclick: editarLimites })
     ]);
     if (E.modo === 'execucao') return desenharExecucao(conv);
@@ -374,13 +374,13 @@
   function editarLimites() {
     var s = E.detalhe.sessao, p = E.projetos.find(function (x) { return x.id === E.projetoId; }) || {};
     var rod = h('input', { type: 'number', min: 1, max: 5, value: s.limite_rodadas });
-    var lim = h('input', { type: 'number', min: 0, step: '0.01', value: s.limite_gasto_usd === null ? '' : s.limite_gasto_usd, placeholder: 'sem limite' });
-    var limP = h('input', { type: 'number', min: 0, step: '0.01', value: p.limite_gasto_usd === null || p.limite_gasto_usd === undefined ? '' : p.limite_gasto_usd, placeholder: 'sem limite' });
+    var lim = h('input', { type: 'number', min: 0, step: '0.01', value: s.limite_gasto_usd === null ? '' : s.limite_gasto_usd, placeholder: 'padrão do servidor: US$ ' + E.estado.limitesPadrao.sessao_usd });
+    var limP = h('input', { type: 'number', min: 0, step: '0.01', value: p.limite_gasto_usd === null || p.limite_gasto_usd === undefined ? '' : p.limite_gasto_usd, placeholder: 'padrão do servidor: US$ ' + E.estado.limitesPadrao.projeto_mensal_usd + '/mês' });
     var d = dialogo('Limites', [
       h('label', { texto: 'Limite de rodadas da sessão (1 = só respostas; 2 = + revisão cruzada)' }, rod),
       h('label', { texto: 'Limite de gasto da sessão (US$)' }, lim),
-      h('label', { texto: 'Limite de gasto do projeto "' + (p.nome || '') + '" (US$)' }, limP),
-      h('p', { class: 'nota', texto: 'Antes de cada chamada real, o sistema soma o gasto já feito ao custo máximo estimado (entrada estimada + teto de saída). Se ultrapassar qualquer limite (sessão, projeto ou provedor), a chamada é bloqueada.' })
+      h('label', { texto: 'Limite de gasto do projeto "' + (p.nome || '') + '" (US$ por mês)' }, limP),
+      h('p', { class: 'nota', texto: 'Antes de cada chamada real, o sistema soma o gasto já feito ao custo máximo estimado (entrada estimada + teto de saída). Se ultrapassar qualquer limite (sessão: total da sessão; projeto e provedor: mês corrente), a chamada é bloqueada. Campo vazio = limite padrão do servidor (.env); nunca há uso sem limite.' })
     ], [h('button', { class: 'primario', texto: 'Salvar', onclick: function () {
       Promise.all([
         api('/api/sessoes/' + s.id, { method: 'PATCH', corpo: { limite_rodadas: Number(rod.value), limite_gasto_usd: lim.value } }),
@@ -585,14 +585,20 @@
     if (!E.projetoId) return;
     var entrada = h('input', { type: 'file', multiple: true, accept: '.pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.webp,.gif,.html,.htm,.txt,.md,.json' });
     anexar(c, [h('div', { class: 'bloco' }, h('h4', { texto: 'Biblioteca do projeto' }), entrada,
-      h('p', { class: 'mudo', style: 'font-size:12px', texto: 'Texto, CSV, HTML e JSON: conteúdo extraído e pesquisável. PDF e Excel: guardados; extração na etapa 2. Imagens: guardadas. Documentos são enviados aos modelos só se a política do projeto permitir (aba Integrações).' }))]);
+      h('p', { class: 'mudo', style: 'font-size:12px', texto: 'PDF e Excel (.xlsx) têm o texto extraído aqui no servidor (com limite de páginas, linhas e tempo). CSV, texto, HTML e JSON também. .xls antigo fica pendente. Imagens são só guardadas. Política de prompt injection agora: ' + ((E.estado && E.estado.politicaInjecao) === 'alertar' ? 'alertar (envia marcado como não confiável)' : 'bloquear (não envia ao modelo)') + '. Documentos só seguem para o provedor se a política do projeto permitir (aba Integrações).' }))]);
     entrada.addEventListener('change', function () {
       Array.prototype.forEach.call(entrada.files, function (arq) {
         var leitor = new FileReader();
         leitor.onload = function () {
           var b64 = String(leitor.result).split(',')[1] || '';
           api('/api/projetos/' + E.projetoId + '/documentos', { method: 'POST', corpo: { nome: arq.name, conteudoBase64: b64 } })
-            .then(function (d) { avisar(d.alertas.length ? 'Enviado com ALERTA de possível prompt injection.' : 'Arquivo enviado.', d.alertas.length > 0); carregarProjetos(); desenharPainel(); }).catch(falha);
+            .then(function (d) {
+              if (d.bloqueado_injecao) avisar('Arquivo guardado, mas BLOQUEADO: não vai aos modelos. ' + d.alertas.join('; '), true);
+              else if (d.alertas && d.alertas.length) avisar('Enviado com ALERTA (política alertar): ' + d.alertas.join('; '), true);
+              else if (d.extracao === 'erro') avisar('Arquivo guardado, mas a extração falhou: ' + (d.extracao_detalhe || 'erro'), true);
+              else avisar('Arquivo enviado.');
+              carregarProjetos(); desenharPainel();
+            }).catch(falha);
         };
         leitor.readAsDataURL(arq);
       });
@@ -602,10 +608,12 @@
       if (!ds.length) anexar(lista, h('p', { class: 'mudo', texto: 'Nenhum arquivo.' }));
       ds.forEach(function (d) {
         anexar(lista, h('div', { class: 'bloco' }, h('h4', { texto: d.nome }),
-          h('div', { class: 'mudo', style: 'font-size:12px', texto: (d.tamanho / 1024).toFixed(1) + ' KB · ' + ({ ok: d.caracteres + ' caracteres extraídos', sem_texto: 'imagem (sem texto)', pendente: 'extração de texto pendente' })[d.extracao] + ' · ' + data(d.criado_em) }),
-          d.alertas.length ? h('div', { class: 'nota alerta', texto: '⚠ Possível prompt injection: ' + d.alertas.join('; ') + '. O conteúdo sempre vai aos modelos marcado como não confiável.' }) : null,
+          h('div', { class: 'mudo', style: 'font-size:12px', texto: (d.tamanho / 1024).toFixed(1) + ' KB · ' + ({ ok: d.caracteres + ' caracteres extraídos', sem_texto: 'sem texto extraível', pendente: 'extração pendente', erro: 'erro na extração' })[d.extracao] + (d.extracao_detalhe ? ' · ' + d.extracao_detalhe : '') + ' · ' + data(d.criado_em) }),
+          d.alertas.length ? h('div', { class: 'nota alerta', texto: d.bloqueado_injecao
+            ? '⚠ Bloqueado: este documento NÃO é enviado aos modelos. Motivo: ' + d.alertas.join('; ') + '. Política: bloquear (CONSELHO_POLITICA_INJECAO).'
+            : '⚠ Possível prompt injection: ' + d.alertas.join('; ') + '. Política: alertar — o conteúdo vai aos modelos marcado como não confiável.' }) : null,
           h('div', { class: 'bloco-acoes' },
-            d.extracao === 'ok' ? h('button', { texto: 'Ver texto', onclick: function () { api('/api/documentos/' + d.id + '/texto').then(function (t) { dialogo(t.nome, h('pre', { texto: t.texto.slice(0, 20000) })); }).catch(falha); } }) : null,
+            d.caracteres > 0 ? h('button', { texto: 'Ver texto', onclick: function () { api('/api/documentos/' + d.id + '/texto').then(function (t) { dialogo(t.nome, h('pre', { texto: t.texto.slice(0, 20000) })); }).catch(falha); } }) : null,
             h('a', { class: 'link', href: '/api/documentos/' + d.id + '/arquivo', texto: 'Baixar' }),
             h('button', { class: 'perigo', texto: 'Excluir', onclick: function () { if (confirm('Excluir "' + d.nome + '" do projeto?')) api('/api/documentos/' + d.id, { method: 'DELETE' }).then(function () { carregarProjetos(); desenharPainel(); }).catch(falha); } }))));
       });
@@ -618,15 +626,15 @@
       h('strong', { texto: '(1) chave no servidor, (2) CONSELHO_PERMITIR_CHAMADAS_PAGAS=sim, (3) autorização do provedor aqui. ' }),
       'Interruptor geral agora: ', h('strong', { texto: est.chamadasPagasPermitidas ? 'LIBERADO' : 'BLOQUEADO' }), '.'));
     est.provedores.forEach(function (p) {
-      var limite = h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'sem limite', value: p.limite_gasto_usd === null ? '' : p.limite_gasto_usd });
+      var limite = h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'padrão do servidor: US$ ' + E.estado.limitesPadrao.provedor_mensal_usd + '/mês', value: p.limite_gasto_usd === null ? '' : p.limite_gasto_usd });
       anexar(c, h('div', { class: 'bloco' },
         h('h4', null, h('span', { texto: p.nome }), h('span', { class: 'selo ' + (p.situacao === 'conectado' ? 'real' : p.situacao), texto: p.situacao === 'conectado' ? 'conectado' : p.situacao === 'demonstracao' ? 'demonstração' : 'indisponível' })),
         h('div', { class: 'mudo', style: 'font-size:12px', texto: 'Chave (' + p.variavel_chave + '): ' + (p.chave_configurada ? 'configurada no servidor' : 'não configurada') + ' · Autorizado: ' + (p.autorizado_em ? data(p.autorizado_em) : 'não') + ' · Gasto real: ' + usd(p.gasto_real_usd) }),
         p.pendencias.length ? h('ul', { class: 'pendencias' }, p.pendencias.map(function (x) { return h('li', { texto: x }); })) : null,
         h('details', null, h('summary', { class: 'mudo', texto: 'Preços cadastrados (' + p.precos.length + ')' }),
-          h('table', { class: 'tabela' }, h('tbody', null, p.precos.map(function (x) { return h('tr', null, h('td', { texto: x.modelo }), h('td', { texto: '$' + x.entrada_usd_mtok + ' / $' + x.saida_usd_mtok + ' por 1M' }), h('td', { class: 'mudo', texto: x.fonte + ' (' + x.consultado_em + ')' })); }))),
+          h('table', { class: 'tabela' }, h('tbody', null, p.precos.map(function (x) { return h('tr', null, h('td', { texto: x.modelo }), h('td', { texto: '$' + x.entrada_usd_mtok + ' / $' + x.saida_usd_mtok + ' por 1M' + (x.limiar_entrada_tokens ? ' (prompt ≥ ' + x.limiar_entrada_tokens + ' tok: ' + (x.entrada_longa_usd_mtok === null ? 'bloqueado' : '$' + x.entrada_longa_usd_mtok + ' / $' + x.saida_longa_usd_mtok) + ')' : '') }), h('td', { class: 'mudo', texto: (x.vigente_de === '2000-01-01' ? 'desde sempre' : 'de ' + x.vigente_de) + (x.vigente_ate ? ' até ' + x.vigente_ate : '') + (x.confianca !== 'oficial' ? ' · ' + x.confianca.toUpperCase() : '') }), h('td', { class: 'mudo', texto: x.fonte + ' (' + x.consultado_em + ')' })); }))),
           h('button', { class: 'link', texto: '+ preço de modelo', onclick: function () { novoPreco(p); } })),
-        h('div', { class: 'linha', style: 'margin-top:6px' }, h('label', { texto: 'Limite de gasto do provedor (US$)' }, limite)),
+        h('div', { class: 'linha', style: 'margin-top:6px' }, h('label', { texto: 'Limite de gasto do provedor (US$ por mês)' }, limite)),
         h('div', { class: 'bloco-acoes' },
           h('button', { texto: 'Salvar limite', onclick: function () { api('/api/provedores/' + p.id, { method: 'PUT', corpo: { limite_gasto_usd: limite.value } }).then(carregarEstado).then(function () { avisar('Limite salvo.'); }).catch(falha); } }),
           p.autorizado_em ? h('button', { class: 'perigo', texto: 'Revogar autorização', onclick: function () { api('/api/provedores/' + p.id, { method: 'PUT', corpo: { autorizar: false } }).then(carregarEstado).catch(falha); } })
@@ -673,15 +681,16 @@
   }
   function novoPreco(p) {
     var modelo = h('input'), ent = h('input', { type: 'number', step: '0.01', min: 0 }), sai = h('input', { type: 'number', step: '0.01', min: 0 }), fonte = h('input', { placeholder: 'URL ou documento da tabela de preços' });
-    var d = dialogo('Preço de modelo — ' + p.nome, [h('label', { texto: 'Modelo (ID exato da API)' }, modelo), h('div', { class: 'linha' }, h('label', { texto: 'Entrada US$/1M tokens' }, ent), h('label', { texto: 'Saída US$/1M tokens' }, sai)), h('label', { texto: 'Fonte' }, fonte)],
+    var de = h('input', { type: 'date' }), ate = h('input', { type: 'date' }), lim = h('input', { type: 'number', min: 1, placeholder: 'opcional' }), entL = h('input', { type: 'number', step: '0.01', min: 0 }), saiL = h('input', { type: 'number', step: '0.01', min: 0 });
+    var d = dialogo('Preço de modelo — ' + p.nome, [h('label', { texto: 'Modelo (ID exato da API)' }, modelo), h('div', { class: 'linha' }, h('label', { texto: 'Entrada US$/1M tokens' }, ent), h('label', { texto: 'Saída US$/1M tokens' }, sai)), h('div', { class: 'linha' }, h('label', { texto: 'Vigente a partir de (opcional)' }, de), h('label', { texto: 'Vigente até (opcional)' }, ate)), h('details', null, h('summary', { class: 'mudo', texto: 'Prompt longo (opcional)' }), h('label', { texto: 'A partir de quantos tokens de entrada' }, lim), h('div', { class: 'linha' }, h('label', { texto: 'Entrada longa US$/1M' }, entL), h('label', { texto: 'Saída longa US$/1M' }, saiL)), h('p', { class: 'nota', texto: 'Sem tarifa longa, chamadas acima do limiar são bloqueadas.' })), h('label', { texto: 'Fonte' }, fonte)],
       [h('button', { class: 'primario', texto: 'Salvar', onclick: function () {
-        api('/api/provedores/' + p.id + '/precos', { method: 'PUT', corpo: { modelo: modelo.value, entrada_usd_mtok: ent.value, saida_usd_mtok: sai.value, fonte: fonte.value } }).then(function () { d.close(); return carregarEstado(); }).catch(falha);
+        api('/api/provedores/' + p.id + '/precos', { method: 'PUT', corpo: { modelo: modelo.value, entrada_usd_mtok: ent.value, saida_usd_mtok: sai.value, fonte: fonte.value, vigente_de: de.value, vigente_ate: ate.value, limiar_entrada_tokens: lim.value, entrada_longa_usd_mtok: entL.value, saida_longa_usd_mtok: saiL.value } }).then(function () { d.close(); return carregarEstado(); }).catch(falha);
       } })]);
   }
   function novoProvedor() {
-    var id = h('input', { placeholder: 'ex.: local' }), nome = h('input', { placeholder: 'ex.: Ollama local' }), base = h('input', { placeholder: 'https://… ou http://localhost:11434/v1' }), varr = h('input', { placeholder: 'ex.: LOCAL_API_KEY' });
+    var id = h('input', { placeholder: 'ex.: groq' }), nome = h('input', { placeholder: 'ex.: Groq' }), base = h('input', { placeholder: 'https://api.groq.com/openai/v1 (só hosts permitidos)' }), varr = h('input', { placeholder: 'ex.: CONSELHO_COMPAT_GROQ' });
     var d = dialogo('Novo provedor compatível (Chat Completions)', [h('div', { class: 'linha' }, h('label', { texto: 'Identificador' }, id), h('label', { texto: 'Nome' }, nome)), h('label', { texto: 'URL base da API' }, base), h('label', { texto: 'Variável de ambiente da chave (no servidor)' }, varr),
-      h('p', { class: 'nota', texto: 'A chave nunca é digitada aqui: ela fica no arquivo .env do servidor.' })],
+      h('p', { class: 'nota', texto: 'A chave nunca é digitada aqui: ela fica no arquivo .env do servidor, numa variável CONSELHO_COMPAT_NOME. Só HTTPS e hosts permitidos (CONSELHO_HOSTS_COMPATIVEIS no .env libera outros). Sem localhost nem IP.' })],
       [h('button', { class: 'primario', texto: 'Criar', onclick: function () {
         api('/api/provedores', { method: 'POST', corpo: { id: id.value, nome: nome.value, base_url: base.value, variavel_chave: varr.value } }).then(function () { d.close(); return carregarEstado(); }).catch(falha);
       } })]);

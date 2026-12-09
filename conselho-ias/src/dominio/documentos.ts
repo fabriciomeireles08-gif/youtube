@@ -1,12 +1,20 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { LIMITES_EXTRACAO_PADRAO, type LimitesExtracao, type PoliticaInjecao } from '../config.ts';
 import { agora, json, transacao, type Banco } from '../db.ts';
 import { auditar } from '../seguranca/auditoria.ts';
 import { detectarInjecao } from '../seguranca/injecao.ts';
-import { indexar, removerIndice } from './busca.ts';
+import { removerIndice } from './busca.ts';
 import { invalido, naoEncontrado, texto } from './erros.ts';
+import { extrairBinario, limitarTexto } from './extracao.ts';
+import { apagarTrechos, gravarTrechos } from './trechos.ts';
 import { obterProjeto } from './workspace.ts';
+
+export interface OpcoesDocumento {
+  politicaInjecao?: PoliticaInjecao;
+  limitesExtracao?: LimitesExtracao;
+}
 
 const TIPOS: Record<string, { mime: string; classe: 'texto' | 'html' | 'pdf' | 'planilha' | 'imagem' }> = {
   txt: { mime: 'text/plain', classe: 'texto' },
@@ -49,7 +57,7 @@ function conferirAssinatura(classe: string, ext: string, buf: Buffer) {
   if (!ok) throw invalido('O conteúdo do arquivo não corresponde à extensão informada.');
 }
 
-export function enviarDocumento(db: Banco, dirArquivos: string, projetoId: number, d: { nome?: unknown; conteudoBase64?: unknown }, limiteBytes: number) {
+export async function enviarDocumento(db: Banco, dirArquivos: string, projetoId: number, d: { nome?: unknown; conteudoBase64?: unknown }, limiteBytes: number, opcoes: OpcoesDocumento = {}) {
   obterProjeto(db, projetoId);
   const nome = texto(d.nome, 'o nome do arquivo', 200).replace(/[\\/]/g, '_');
   const ext = path.extname(nome).slice(1).toLowerCase();
@@ -61,12 +69,23 @@ export function enviarDocumento(db: Banco, dirArquivos: string, projetoId: numbe
   if (buf.length > limiteBytes) throw invalido(`Arquivo acima do limite de ${Math.round(limiteBytes / 1048576)} MB.`);
   conferirAssinatura(tipo.classe, ext, buf);
 
+  const limites = opcoes.limitesExtracao ?? LIMITES_EXTRACAO_PADRAO;
+  const politica = opcoes.politicaInjecao ?? 'bloquear';
   let conteudoTexto = '';
-  let extracao: 'ok' | 'sem_texto' | 'pendente' = 'ok';
-  if (tipo.classe === 'texto') conteudoTexto = buf.toString('utf8').replace(/^﻿/, '');
-  else if (tipo.classe === 'html') conteudoTexto = htmlParaTexto(buf.toString('utf8'));
-  else if (tipo.classe === 'imagem') extracao = 'sem_texto';
-  else extracao = 'pendente'; // PDF/Excel: extrator entra na etapa 2 (ver docs/PLANO_IMPLANTACAO.md)
+  let extracao: 'ok' | 'sem_texto' | 'pendente' | 'erro' = 'ok';
+  let extracaoDetalhe = '';
+  if (tipo.classe === 'texto') {
+    const r = limitarTexto(buf.toString('utf8').replace(/^\uFEFF/, ''), limites);
+    conteudoTexto = r.texto; extracao = r.extracao; extracaoDetalhe = r.detalhe;
+  } else if (tipo.classe === 'html') {
+    const r = limitarTexto(htmlParaTexto(buf.toString('utf8')), limites);
+    conteudoTexto = r.texto; extracao = r.extracao; extracaoDetalhe = r.detalhe;
+  } else if (tipo.classe === 'imagem') {
+    extracao = 'sem_texto';
+  } else {
+    const r = await extrairBinario(tipo.classe, ext, buf, limites);
+    conteudoTexto = r.texto; extracao = r.extracao; extracaoDetalhe = r.detalhe;
+  }
 
   const alertas = conteudoTexto ? detectarInjecao(conteudoTexto) : [];
   const sha = crypto.createHash('sha256').update(buf).digest('hex');
@@ -75,20 +94,27 @@ export function enviarDocumento(db: Banco, dirArquivos: string, projetoId: numbe
   if (!fs.existsSync(destino)) fs.writeFileSync(destino, buf, { mode: 0o600 });
 
   return transacao(db, () => {
-    const r = db.prepare(`INSERT INTO documento (projeto_id, nome, mime, tamanho, sha256, texto, extracao, alertas, criado_em)
-                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(projetoId, nome, tipo.mime, buf.length, sha, conteudoTexto, extracao, JSON.stringify(alertas), agora());
+    const r = db.prepare(`INSERT INTO documento (projeto_id, nome, mime, tamanho, sha256, texto, extracao, extracao_detalhe, alertas, criado_em)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(projetoId, nome, tipo.mime, buf.length, sha, conteudoTexto, extracao, extracaoDetalhe, JSON.stringify(alertas), agora());
     const id = Number(r.lastInsertRowid);
-    if (conteudoTexto) indexar(db, 'documento', id, projetoId, nome, conteudoTexto);
-    auditar(db, 'documento.enviado', `documento:${id}`, { projetoId, nome, tamanho: buf.length, alertas });
-    return obterDocumento(db, id);
+    if (conteudoTexto && extracao === 'ok') gravarTrechos(db, id, projetoId, nome, conteudoTexto);
+    const bloqueado = alertas.length > 0 && politica === 'bloquear';
+    auditar(db, 'documento.enviado', `documento:${id}`, { projetoId, nome, tamanho: buf.length, extracao, alertas, politicaInjecao: politica, bloqueado });
+    if (bloqueado) auditar(db, 'documento.injecao_bloqueada', `documento:${id}`, { projetoId, nome, motivos: alertas, politicaInjecao: politica, momento: 'envio' });
+    return obterDocumento(db, id, politica);
   });
 }
 
-export function obterDocumento(db: Banco, id: number) {
-  const d = db.prepare('SELECT id, projeto_id, nome, mime, tamanho, sha256, extracao, alertas, excluido, criado_em, length(texto) AS caracteres FROM documento WHERE id = ?').get(id) as any;
+function apresentar(d: any, politica: PoliticaInjecao) {
+  const alertas = json<string[]>(d.alertas, []);
+  return { ...d, alertas, politica_injecao: politica, bloqueado_injecao: alertas.length > 0 && politica === 'bloquear' };
+}
+
+export function obterDocumento(db: Banco, id: number, politica: PoliticaInjecao = 'bloquear') {
+  const d = db.prepare('SELECT id, projeto_id, nome, mime, tamanho, sha256, extracao, extracao_detalhe, alertas, excluido, criado_em, length(texto) AS caracteres FROM documento WHERE id = ?').get(id) as any;
   if (!d || d.excluido) throw naoEncontrado('Documento');
-  return { ...d, alertas: json<string[]>(d.alertas, []) };
+  return apresentar(d, politica);
 }
 
 export function textoDocumento(db: Banco, id: number): { nome: string; texto: string } {
@@ -96,11 +122,11 @@ export function textoDocumento(db: Banco, id: number): { nome: string; texto: st
   return db.prepare('SELECT nome, texto FROM documento WHERE id = ?').get(id) as { nome: string; texto: string };
 }
 
-export function listarDocumentos(db: Banco, projetoId: number) {
+export function listarDocumentos(db: Banco, projetoId: number, politica: PoliticaInjecao = 'bloquear') {
   obterProjeto(db, projetoId);
-  return (db.prepare(`SELECT id, projeto_id, nome, mime, tamanho, extracao, alertas, criado_em, length(texto) AS caracteres
+  return (db.prepare(`SELECT id, projeto_id, nome, mime, tamanho, extracao, extracao_detalhe, alertas, criado_em, length(texto) AS caracteres
                       FROM documento WHERE projeto_id = ? AND excluido = 0 ORDER BY id DESC`).all(projetoId) as any[])
-    .map((d) => ({ ...d, alertas: json<string[]>(d.alertas, []) }));
+    .map((d) => apresentar(d, politica));
 }
 
 export function arquivoDocumento(db: Banco, dirArquivos: string, id: number) {
@@ -112,6 +138,7 @@ export function excluirDocumento(db: Banco, id: number) {
   obterDocumento(db, id);
   transacao(db, () => {
     db.prepare('UPDATE documento SET excluido = 1 WHERE id = ?').run(id);
+    apagarTrechos(db, id);
     removerIndice(db, 'documento', id);
     auditar(db, 'documento.excluido', `documento:${id}`);
   });

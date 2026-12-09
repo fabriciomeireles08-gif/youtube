@@ -1,5 +1,6 @@
 import type { Configuracao } from '../config.ts';
 import { agora, transacao, type Banco } from '../db.ts';
+import { validarUrlCompativel, validarVariavelCompativel } from '../provedores/politica.ts';
 import { pendenciasConexao, type Provedor } from '../provedores/registro.ts';
 import { auditar } from '../seguranca/auditoria.ts';
 import { invalido, naoEncontrado, numeroOpcional, texto } from './erros.ts';
@@ -80,9 +81,9 @@ export function listarProvedores(db: Banco, cfg: Configuracao, env: NodeJS.Proce
     const pend = pendenciasConexao(p, cfg, env);
     return {
       ...p,
-      chave_configurada: !!env[p.variavel_chave],
+      chave_configurada: !pend.some((x) => x.startsWith('configuração de destino recusada')) && !!env[p.variavel_chave],
       pendencias: pend,
-      situacao: pend.length === 0 ? 'conectado' : cfg.modoDemonstracao && p.habilitado ? 'demonstracao' : 'indisponivel',
+      situacao: pend.length === 0 ? 'conectado' : cfg.modoDemonstracao && p.habilitado && !pend.some((x) => x.startsWith('configuração de destino recusada')) ? 'demonstracao' : 'indisponivel',
       gasto_real_usd: (db.prepare(`SELECT COALESCE(SUM(COALESCE(custo_usd, custo_estimado_usd)),0) AS t FROM mensagem WHERE provedor_id = ? AND origem = 'real'`).get(p.id) as { t: number }).t,
       precos: db.prepare('SELECT * FROM modelo_preco WHERE provedor_id = ? ORDER BY modelo').all(p.id),
     };
@@ -104,31 +105,55 @@ export function atualizarProvedor(db: Banco, id: string, d: Record<string, unkno
   return obterProvedor(db, id);
 }
 
-export function criarProvedorCompativel(db: Banco, d: Record<string, unknown>) {
+export function criarProvedorCompativel(db: Banco, d: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env) {
   const id = texto(d.id, 'o identificador', 30).toLowerCase();
   if (!/^[a-z][a-z0-9_]*$/.test(id)) throw invalido('Identificador inválido.');
   const base = texto(d.base_url, 'a URL base', 300);
-  let url: URL;
-  try { url = new URL(base); } catch { throw invalido('URL base inválida.'); }
-  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) throw invalido('Use HTTPS (HTTP só para modelos locais).');
+  const erroUrl = validarUrlCompativel(base, env);
+  if (erroUrl) throw invalido(erroUrl);
   const variavel = texto(d.variavel_chave, 'a variável de ambiente da chave', 60);
-  if (!/^[A-Z][A-Z0-9_]*$/.test(variavel)) throw invalido('Variável: letras maiúsculas, números e _.');
+  const erroVar = validarVariavelCompativel(variavel);
+  if (erroVar) throw invalido(erroVar);
+  if (db.prepare('SELECT 1 FROM provedor WHERE variavel_chave = ?').get(variavel)) throw invalido('Essa variável de chave já é usada por outro provedor.');
   db.prepare(`INSERT INTO provedor (id, nome, tipo, base_url, variavel_chave, criado_em) VALUES (?, ?, 'openai_compat', ?, ?, ?)`)
     .run(id, texto(d.nome, 'o nome', 60), base, variavel, agora());
-  auditar(db, 'provedor.criado', `provedor:${id}`, { base_url: base });
+  auditar(db, 'provedor.criado', `provedor:${id}`, { base_url: base, variavel_chave: variavel });
   return obterProvedor(db, id);
 }
 
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+function dataOpcional(v: unknown, campo: string): string | null {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v !== 'string' || !DATA_ISO.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) throw invalido(`${campo} inválida (use AAAA-MM-DD).`);
+  return v;
+}
+
+/**
+ * Cadastra/atualiza um preço. Vigência opcional (vigente_de/vigente_ate, AAAA-MM-DD, inclusivas): o mesmo modelo pode ter
+ * vários períodos. Prompt longo opcional (limiar + tarifas longas): sem tarifa longa, acima do limiar a chamada é bloqueada.
+ */
 export function definirPreco(db: Banco, provedorId: string, d: Record<string, unknown>) {
   obterProvedor(db, provedorId);
   const modelo = texto(d.modelo, 'o modelo', 80);
   const ent = numeroOpcional(d.entrada_usd_mtok, 'preço de entrada');
   const sai = numeroOpcional(d.saida_usd_mtok, 'preço de saída');
   if (ent === null || sai === null) throw invalido('Informe os preços de entrada e saída.');
-  db.prepare(`INSERT INTO modelo_preco VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(provedor_id, modelo)
-              DO UPDATE SET entrada_usd_mtok=excluded.entrada_usd_mtok, saida_usd_mtok=excluded.saida_usd_mtok, fonte=excluded.fonte, consultado_em=excluded.consultado_em`)
-    .run(provedorId, modelo, ent, sai, texto(d.fonte, 'a fonte', 300, false) || 'informado pelo usuário', agora().slice(0, 10));
-  auditar(db, 'preco.definido', `${provedorId}/${modelo}`, { ent, sai });
+  const de = dataOpcional(d.vigente_de, 'Data de início') ?? '2000-01-01';
+  const ate = dataOpcional(d.vigente_ate, 'Data de fim');
+  if (ate && ate < de) throw invalido('A data de fim não pode ser anterior à de início.');
+  const limiar = numeroOpcional(d.limiar_entrada_tokens, 'limiar de prompt longo', 1);
+  const entL = numeroOpcional(d.entrada_longa_usd_mtok, 'preço de entrada (prompt longo)');
+  const saiL = numeroOpcional(d.saida_longa_usd_mtok, 'preço de saída (prompt longo)');
+  if ((entL !== null || saiL !== null) && limiar === null) throw invalido('Tarifa de prompt longo exige o limiar de tokens.');
+  const confianca = d.confianca === undefined || d.confianca === '' ? 'oficial' : String(d.confianca);
+  if (!['oficial', 'secundaria', 'hipotese'].includes(confianca)) throw invalido('Confiança deve ser oficial, secundaria ou hipotese.');
+  db.prepare(`INSERT INTO modelo_preco (provedor_id, modelo, vigente_de, vigente_ate, entrada_usd_mtok, saida_usd_mtok, limiar_entrada_tokens, entrada_longa_usd_mtok, saida_longa_usd_mtok, fonte, consultado_em, confianca)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(provedor_id, modelo, vigente_de) DO UPDATE SET vigente_ate = excluded.vigente_ate, entrada_usd_mtok = excluded.entrada_usd_mtok,
+                saida_usd_mtok = excluded.saida_usd_mtok, limiar_entrada_tokens = excluded.limiar_entrada_tokens, entrada_longa_usd_mtok = excluded.entrada_longa_usd_mtok,
+                saida_longa_usd_mtok = excluded.saida_longa_usd_mtok, fonte = excluded.fonte, consultado_em = excluded.consultado_em, confianca = excluded.confianca`)
+    .run(provedorId, modelo, de, ate, ent, sai, limiar, entL, saiL, texto(d.fonte, 'a fonte', 300, false) || 'informado pelo usuário', agora().slice(0, 10), confianca);
+  auditar(db, 'preco.definido', `${provedorId}/${modelo}`, { ent, sai, de, ate, limiar, entL, saiL, confianca });
 }
 
 export interface Compartilhamento { provedor_id: string; enviar_memoria: number; enviar_documentos: number; enviar_historico: number }

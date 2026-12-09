@@ -64,6 +64,18 @@ export function sinteseDemo(participantes: { nome: string; agenteId: string }[])
   };
 }
 
+/** Acrescenta, no texto de demonstração, os trechos que a busca local recuperou. Não é análise de modelo. */
+export function anexarFontesDemo(texto: string, trechos: { nome: string; ordem: number; texto: string }[]): string {
+  if (!trechos.length) return texto;
+  const linhas = trechos.slice(0, 3).map((t) => `- ${t.nome} (trecho ${t.ordem}): ${t.texto.replace(/\s+/g, ' ').slice(0, 320)}`);
+  const resto = trechos.length > 3 ? [`- … e mais ${trechos.length - 3} trecho(s) no contexto que iria ao modelo.`] : [];
+  return [
+    texto, '',
+    '**Fontes recuperadas na biblioteca deste projeto** (busca local, sem IA; isto não é análise do modelo):',
+    ...linhas, ...resto,
+  ].join('\n');
+}
+
 /** Entrega o texto em pedaços, imitando o streaming, para a interface ser testada de ponta a ponta. */
 export async function transmitirDemo(texto: string, atrasoMs: number, sinal: AbortSignal, aoTexto: (d: string) => void): Promise<void> {
   const pedacos = texto.match(/\S+\s*/g) ?? [texto];

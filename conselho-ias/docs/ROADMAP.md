@@ -1,5 +1,15 @@
 # Roadmap — integrações corporativas e colaboração
 
+O que a versão 0.4.0 já faz no núcleo, e o que continua fora:
+
+| Item | Situação em 0.4.0 |
+|---|---|
+| Extração de PDF e de Excel `.xlsx` (CSV já era texto) | Feito, com teto de páginas, linhas e tempo. `.xls` antigo segue pendente |
+| Enviar ao modelo o trecho achado pela busca, não o início do arquivo | Feito, via FTS5, isolado por projeto e com orçamento de contexto |
+| Bloquear documento com alerta de prompt injection | Feito; padrão `bloquear` até o dono decidir (`alertar` é a alternativa no `.env`) |
+| Busca semântica (sinônimos, embeddings, pgvector) | Não feito. A similaridade de hoje é local, por grafia |
+| PostgreSQL, fila, MCP, Entra ID, Power BI | Não feito. Tabela abaixo |
+
 Princípio: **somente leitura, escopo mínimo, autorização explícita e auditada**. Nenhuma integração escreve em sistema corporativo sem uma decisão formal específica.
 
 | Integração | Mecanismo recomendado | Dados | Pré-requisitos |
@@ -14,4 +24,4 @@ Princípio: **somente leitura, escopo mínimo, autorização explícita e audita
 
 Etapas de colaboração: usuários e papéis (dono, editor, leitor), membros por projeto, autoria em mensagens/memórias, entrada corporativa Microsoft (mesmo padrão do sistema de Almoxarifado), trilha de auditoria por usuário.
 
-Busca semântica: embeddings de um provedor autorizado (ou modelo local), armazenados em `pgvector`, com reindexação incremental e marcação do provedor usado (os textos enviados para gerar embeddings seguem a mesma política de dados do projeto).
+Busca semântica (ainda não feita): embeddings de um provedor autorizado (ou modelo local), armazenados em `pgvector`, com reindexação incremental e marcação do provedor usado (os textos enviados para gerar embeddings seguem a mesma política de dados do projeto). A recuperação por trecho do 0.4.0 continua valendo como camada textual, sem chamada de embedding.

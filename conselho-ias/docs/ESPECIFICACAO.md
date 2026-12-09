@@ -1,4 +1,4 @@
-# Especificação funcional — Conselho de IAs (MVP 0.1)
+# Especificação funcional — Conselho de IAs (0.4.0)
 
 ## Conceitos
 | Termo | Definição |
@@ -22,9 +22,9 @@
 | RF06 | Editar agentes (função, instruções, provedor, modelo, cor, ativo) e criar novos; Gemini pré-cadastrado | Entregue |
 | RF07 | Adicionar provedor compatível (Chat Completions) | Entregue |
 | RF08 | Projetos, salas e sessões; novos projetos | Entregue |
-| RF09 | Biblioteca: TXT, MD, CSV, JSON, HTML (texto extraído), PDF, XLSX/XLS, imagens (armazenados) | Entregue; extração de PDF/Excel na etapa 2 |
+| RF09 | Biblioteca: TXT, MD, CSV, JSON, HTML, PDF e XLSX com texto extraído; XLS antigo fica pendente; imagens armazenadas sem texto | Entregue em 0.4.0 (extração no servidor, com limite de páginas, linhas, caracteres e tempo; falha = `extracao=erro`) |
 | RF10 | Memória com fatos, regras, decisões e fontes, com data; correção e exclusão com histórico versionado | Entregue |
-| RF11 | Busca textual (sem acento) e por similaridade local | Entregue; semântica com embeddings na etapa 2 |
+| RF11 | Busca textual (sem acento) e por similaridade local; o contexto do modelo usa os **trechos** mais relevantes, não o início do arquivo | Entregue a busca textual e a recuperação por trecho (0.4.0); semântica com embeddings continua na etapa 2 |
 | RF12 | Política de dados por projeto × provedor (memória, documentos, histórico) | Entregue |
 | RF13 | Exportar projeto completo (JSON) | Entregue |
 | RF14 | Indicadores por resposta: status, origem, tempo, tokens, custo estimado e real | Entregue |
@@ -32,6 +32,8 @@
 | RF16 | Salvar decisão → memória + plano de ação (tarefas com status) | Entregue |
 | RF17 | Tema claro/escuro, responsivo, português | Entregue |
 | RF18 | Catálogo de integrações corporativas (somente leitura, não conectadas) | Entregue como catálogo |
+| RF19 | Recuperação por trecho: o texto enviado ao modelo cabe no orçamento, vem do trecho achado pela busca e fica em `<conteudo_nao_confiavel>`, sem cruzar projetos | Entregue em 0.4.0 |
+| RF20 | Documento com alerta de prompt injection: política `bloquear` (padrão) ou `alertar`, motivo visível na biblioteca e registro na auditoria | Entregue em 0.4.0; a escolha definitiva da política é do dono |
 
 ## Regras de negócio
 1. Nenhuma chamada paga sem as três travas (chave no servidor, interruptor geral, autorização do provedor).
@@ -40,9 +42,10 @@
 4. Falha de um agente não interrompe os demais; a síntese informa quem não participou.
 5. Mensagem finalizada não pode ser alterada (gatilho no banco).
 6. Memória: exclusão é lógica; todo estado fica em `memoria_versao` (imutável).
-7. Contexto enviado a um provedor respeita a política do projeto; padrão = pergunta + histórico da sessão.
-8. Decisão salva registra a origem da síntese (real, demonstração ou sem IA).
-9. Tarefas nascem "propostas"; o sistema não executa ações externas.
+7. Contexto enviado a um provedor respeita a política do projeto; padrão = pergunta + histórico da sessão. Documentos, quando autorizados, entram pelos trechos mais relevantes (orçamento de 16 mil caracteres), sempre dentro de `<conteudo_nao_confiavel>`.
+8. Documento com alerta de prompt injection não é enviado enquanto `CONSELHO_POLITICA_INJECAO` não for `alertar` (padrão: bloquear). O arquivo continua na biblioteca, com o motivo visível.
+9. Decisão salva registra a origem da síntese (real, demonstração ou sem IA).
+10. Tarefas nascem "propostas"; o sistema não executa ações externas.
 
 ## API (resumo)
 Autenticação: `POST /api/login`, `POST /api/logout`, `GET /api/sessao-usuario`. Mutações exigem cabeçalho `X-Conselho: 1`.

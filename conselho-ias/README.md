@@ -2,7 +2,7 @@
 
 Workspace web privado onde vários modelos de IA colaboram sobre a mesma pergunta: respostas independentes, revisão cruzada, síntese da coordenadora (Eva) com consensos, divergências e evidências, e transformação da decisão em plano de ação.
 
-> **Estado:** MVP 0.1 funcional em **modo demonstração** (respostas rotuladas, sem IA, sem custo). Chamadas reais exigem chave no servidor, interruptor geral e autorização por provedor.
+> **Estado:** versão **0.4.0**, em **modo demonstração** (respostas rotuladas, sem IA, sem custo). Chamadas reais exigem chave no servidor, interruptor geral e autorização por provedor.
 
 ## Início rápido
 ```bash
@@ -17,8 +17,9 @@ npm test
 - Modos **Individual**, **Comparação**, **Conselho** (rodada independente → revisão cruzada → síntese) e **Execução** (decisões e planos de ação).
 - `@agente` para direcionar, exclusão de participantes, limite de rodadas, interromper, retomar sem cobrança duplicada, solicitar revisão.
 - Agentes editáveis (Eva, GPT, Claude, Grok, Codex, Gemini) e provedores compatíveis adicionáveis.
-- Projetos isolados com salas, sessões, biblioteca de arquivos, memória versionada (fatos, regras, decisões, fontes), busca textual e por similaridade, exportação.
-- Política de dados por projeto × provedor, limites de gasto (sessão, projeto, provedor), custo estimado e real, auditoria imutável.
+- Projetos isolados com salas, sessões, biblioteca de arquivos (texto, CSV, HTML, PDF e Excel .xlsx extraídos no servidor), memória versionada (fatos, regras, decisões, fontes), busca textual por trecho e por similaridade local, exportação.
+- Documento com alerta de prompt injection fica **bloqueado** por padrão (`CONSELHO_POLITICA_INJECAO`): não vai ao modelo até o dono mudar a política para `alertar`.
+- Política de dados por projeto × provedor, tetos de gasto padrão sempre ativos (sessão US$ 1, projeto US$ 10/mês, provedor US$ 20/mês; configuráveis), custo estimado e real, auditoria imutável.
 - Tema claro/escuro, responsivo, português.
 
 ## Documentação

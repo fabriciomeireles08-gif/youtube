@@ -15,7 +15,7 @@ export function agora(): string {
 export function abrirBanco(arquivo: string): Banco {
   if (arquivo !== ':memory:') fs.mkdirSync(path.dirname(arquivo), { recursive: true });
   const db = new DatabaseSync(arquivo);
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA recursive_triggers = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   db.exec('CREATE TABLE IF NOT EXISTS migracao (nome TEXT PRIMARY KEY, aplicada_em TEXT NOT NULL)');
   const aplicadas = new Set(
     (db.prepare('SELECT nome FROM migracao').all() as { nome: string }[]).map((m) => m.nome),

@@ -2,6 +2,7 @@ import type { Configuracao } from '../config.ts';
 import { AdaptadorAnthropic } from './anthropic.ts';
 import { AdaptadorGemini } from './gemini.ts';
 import { AdaptadorCompativel, AdaptadorResponses } from './openai.ts';
+import { configuracaoInsegura } from './politica.ts';
 import type { Adaptador } from './tipos.ts';
 
 export interface Provedor {
@@ -38,7 +39,9 @@ export type Situacao =
 export function pendenciasConexao(p: Provedor, cfg: Configuracao, env: NodeJS.ProcessEnv): string[] {
   const falta: string[] = [];
   if (!p.habilitado) falta.push('provedor desabilitado');
-  if (!env[p.variavel_chave] && p.tipo !== 'openai_compat') falta.push(`variável ${p.variavel_chave} não configurada no servidor`);
+  const insegura = configuracaoInsegura(p, env);
+  if (insegura) falta.push(`configuração de destino recusada: ${insegura}`);
+  if (!env[p.variavel_chave]) falta.push(`variável ${p.variavel_chave} não configurada no servidor`);
   if (!cfg.permitirChamadasPagas) falta.push('CONSELHO_PERMITIR_CHAMADAS_PAGAS diferente de "sim"');
   if (!p.autorizado_em) falta.push('uso não autorizado no painel de integrações');
   return falta;
@@ -51,6 +54,9 @@ export function pendenciasConexao(p: Provedor, cfg: Configuracao, env: NodeJS.Pr
  */
 export function situacaoProvedor(p: Provedor, cfg: Configuracao, env: NodeJS.ProcessEnv, fabrica: FabricaAdaptador): Situacao {
   if (!p.habilitado) return { modo: 'indisponivel', motivo: 'Provedor desabilitado.' };
+  // Destino fora da política (variável/URL): nunca vira real nem demonstração enganosa — fica indisponível.
+  const insegura = configuracaoInsegura(p, env);
+  if (insegura) return { modo: 'indisponivel', motivo: `Configuração de destino recusada: ${insegura}` };
   const falta = pendenciasConexao(p, cfg, env);
   if (falta.length === 0) {
     try {

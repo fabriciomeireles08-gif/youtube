@@ -1,18 +1,25 @@
 {
   "name": "conselho-ias",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Conselho de IAs — workspace privado de colaboração entre modelos de IA",
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18.0 <25"
+  },
   "scripts": {
+    "prestart": "node scripts/verificar-node.mjs",
     "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "predefinir-senha": "node scripts/verificar-node.mjs",
     "definir-senha": "node --disable-warning=ExperimentalWarning scripts/definir-senha.ts",
+    "pretest": "node scripts/verificar-node.mjs",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",
     "@google/genai": "3.8.0",
-    "openai": "7.71.0"
+    "exceljs": "4.4.0",
+    "openai": "7.71.0",
+    "pdfjs-dist": "4.10.38"
   }
 }

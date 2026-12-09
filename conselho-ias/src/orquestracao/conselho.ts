@@ -3,17 +3,17 @@ import { agora, json, transacao, type Banco } from '../db.ts';
 import { indexar } from '../dominio/busca.ts';
 import { coordenador, listarAgentes, obterProvedor, type Agente } from '../dominio/configuracao.ts';
 import { ErroNegocio, invalido, naoEncontrado, texto } from '../dominio/erros.ts';
-import { conferirLimites, custo, estimarTokens, preco } from '../dominio/orcamento.ts';
+import { bloqueioDePreco, conferirLimites, custo, estimarTokens, preco, type Preco } from '../dominio/orcamento.ts';
 import { obterProjeto, obterSessao } from '../dominio/workspace.ts';
 import { situacaoProvedor, type FabricaAdaptador, type Situacao } from '../provedores/registro.ts';
 import { classificarErro, type MensagemModelo } from '../provedores/tipos.ts';
 import { auditar } from '../seguranca/auditoria.ts';
 import { erroSeguro } from '../seguranca/redacao.ts';
 import {
-  contextoDoProjeto, interpretarSintese, mensagensResposta, mensagensRevisao, mensagensSintese, sinteseLocal, sistemaDoAgente,
+  contextoDoProjeto, contextoVazio, interpretarSintese, mensagensResposta, mensagensRevisao, mensagensSintese, sinteseLocal, sistemaDoAgente,
   type SinteseEstruturada,
 } from './contexto.ts';
-import { respostaDemo, revisaoDemo, ROTULO_DEMO, sinteseDemo, transmitirDemo } from './demonstracao.ts';
+import { anexarFontesDemo, respostaDemo, revisaoDemo, ROTULO_DEMO, sinteseDemo, transmitirDemo } from './demonstracao.ts';
 
 export type Modo = 'individual' | 'comparacao' | 'conselho';
 export interface Evento { seq: number; tipo: string; [k: string]: unknown }
@@ -27,6 +27,11 @@ interface MensagemReg {
 }
 
 const TEMPO_MAXIMO_CHAMADA_MS = 5 * 60_000;
+
+/** Chave de idempotência base de uma chamada: e{execução}:r{rodada}:{etapa}:{agente}. */
+export function chaveBase(execucaoId: number, rodada: number, etapa: string, agenteId: string): string {
+  return `e${execucaoId}:r${rodada}:${etapa}:${agenteId}`;
+}
 
 /** Lê @menções válidas do texto. */
 export function extrairMencoes(textoPergunta: string, ids: string[]): string[] {
@@ -260,11 +265,15 @@ export class Orquestrador {
     ex: Execucao, agente: Agente, situacao: Situacao, rodada: number, etapa: 'resposta' | 'revisao' | 'sintese',
     construir: (ctx: ReturnType<typeof contextoDoProjeto>) => MensagemModelo[], demo: () => string, sinal: AbortSignal,
   ): Promise<MensagemReg | null> {
-    const base = `e${ex.id}:r${rodada}:${etapa}:${agente.id}`;
-    const pronta = this.db.prepare(`SELECT * FROM mensagem WHERE execucao_id = ? AND chave_idempotencia LIKE ? AND status = 'concluida'`)
-      .get(ex.id, `${base}%`) as MensagemReg | undefined;
+    const base = chaveBase(ex.id, rodada, etapa, agente.id);
+    // Comparação EXATA (sem LIKE): a chave é `base` ou `base#N` (novas tentativas após erro). Um agente nunca casa com outro.
+    const pronta = this.db.prepare(`SELECT * FROM mensagem WHERE execucao_id = ? AND status = 'concluida'
+                                    AND (chave_idempotencia = ? OR substr(chave_idempotencia, 1, ?) = ?)`)
+      .get(ex.id, base, base.length + 1, `${base}#`) as MensagemReg | undefined;
     if (pronta) return pronta; // já concluída antes: não chama (nem cobra) de novo
-    const tentativas = (this.db.prepare(`SELECT COUNT(*) AS n FROM mensagem WHERE execucao_id = ? AND chave_idempotencia LIKE ?`).get(ex.id, `${base}%`) as { n: number }).n;
+    const tentativas = (this.db.prepare(`SELECT COUNT(*) AS n FROM mensagem WHERE execucao_id = ?
+                                         AND (chave_idempotencia = ? OR substr(chave_idempotencia, 1, ?) = ?)`)
+      .get(ex.id, base, base.length + 1, `${base}#`) as { n: number }).n;
     const chave = tentativas === 0 ? base : `${base}#${tentativas + 1}`;
 
     const sessao = obterSessao(this.db, ex.sessao_id);
@@ -284,22 +293,29 @@ export class Orquestrador {
     }
 
     const real = situacao.modo === 'real';
-    const ctx = real
-      ? contextoDoProjeto(this.db, { projetoId: projeto.id, sessaoId: ex.sessao_id, execucaoId: ex.id, provedorId: agente.provedor_id, pergunta: ex.pergunta })
-      : { blocos: [], enviados: { memorias: 0, documentos: 0, historico: false } };
+    const ctx = real || situacao.modo === 'demonstracao'
+      ? contextoDoProjeto(this.db, { projetoId: projeto.id, sessaoId: ex.sessao_id, execucaoId: ex.id, provedorId: agente.provedor_id, pergunta: ex.pergunta, politicaInjecao: this.cfg.politicaInjecao })
+      : contextoVazio();
     const sistema = sistemaDoAgente(agente, projeto.nome);
     const mensagens = real ? construir(ctx) : [];
 
     let estimado: number | null = null;
+    let precoUsado: Preco | undefined; // preço vigente fixado no início da chamada (também usado no custo real)
     if (real) {
       const p = preco(this.db, agente.provedor_id, agente.modelo);
+      precoUsado = p;
       if (!p) {
-        anunciar(inserir('real', 'bloqueada', { erro: `Preço do modelo ${agente.modelo} não cadastrado: cadastre-o em Integrações antes do uso real (necessário para controlar gastos).` }));
+        anunciar(inserir('real', 'bloqueada', { erro: `Preço vigente do modelo ${agente.modelo} não cadastrado: cadastre-o em Integrações antes do uso real (necessário para controlar gastos).` }));
         return null;
       }
       const entrada = estimarTokens(sistema + mensagens.map((m) => m.texto).join('\n'));
+      const bloqueioPreco = bloqueioDePreco(p, entrada);
+      if (bloqueioPreco) {
+        anunciar(inserir('real', 'bloqueada', { erro: bloqueioPreco, estimado: 0 }));
+        return null;
+      }
       estimado = custo(p, entrada, agente.max_tokens_saida);
-      const bloqueio = conferirLimites(this.db, { sessaoId: ex.sessao_id, projetoId: projeto.id, provedorId: agente.provedor_id, estimativa: estimado });
+      const bloqueio = conferirLimites(this.db, this.cfg, { sessaoId: ex.sessao_id, projetoId: projeto.id, provedorId: agente.provedor_id, estimativa: estimado });
       if (bloqueio) {
         anunciar(inserir('real', 'bloqueada', { erro: bloqueio, estimado: 0 }));
         return null;
@@ -330,10 +346,13 @@ export class Orquestrador {
         tokensEntrada = r.tokensEntrada ?? null;
         tokensSaida = r.tokensSaida ?? null;
         aviso = r.aviso;
-        const p = preco(this.db, agente.provedor_id, agente.modelo);
-        if (p && tokensEntrada !== null && tokensSaida !== null) custoReal = custo(p, tokensEntrada, tokensSaida);
+        if (precoUsado && tokensEntrada !== null && tokensSaida !== null) {
+          const c = custo(precoUsado, tokensEntrada, tokensSaida);
+          custoReal = Number.isFinite(c) ? c : null; // sem tarifa para o tamanho real: fica a estimativa (nunca subestima)
+        }
       } else {
-        await transmitirDemo(demo(), this.cfg.atrasoDemonstracaoMs, sinalChamada, aoTexto);
+        const base = demo();
+        await transmitirDemo(etapa === 'resposta' ? anexarFontesDemo(base, ctx.trechos) : base, this.cfg.atrasoDemonstracaoMs, sinalChamada, aoTexto);
       }
       this.db.prepare(`UPDATE mensagem SET conteudo = ?, status = 'concluida', erro = ?, tokens_entrada = ?, tokens_saida = ?, custo_usd = ?, duracao_ms = ?, concluido_em = ? WHERE id = ?`)
         .run(acumulado, aviso ?? null, tokensEntrada, tokensSaida, custoReal, Date.now() - inicio, agora(), id);

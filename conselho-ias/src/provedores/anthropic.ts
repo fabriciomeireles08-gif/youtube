@@ -1,14 +1,20 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { classificarErro, ErroProvedor, type Adaptador, type PedidoModelo, type RespostaModelo } from './tipos.ts';
 
-/** Modelos que aceitam o fallback de recusa no servidor (server-side fallback). */
-const COM_FALLBACK = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-sonnet-5-5']);
-
+/**
+ * Modelos em que mantemos o esforço de raciocínio "medium" (comportamento herdado do MVP).
+ *
+ * FALLBACK SERVER-SIDE DESATIVADO (decisão de custo): com `fallbacks: "default"` a Anthropic reenvia uma requisição recusada
+ * para OUTRO modelo dentro da mesma chamada, cobrado pelo preço dele, o que escaparia do preço cadastrado e do teto de gasto
+ * checado antes da chamada. Recusa agora vira erro "recusa" visível (stop_reason "refusal"), e o usuário decide retomar.
+ * Reativar exige registrar o modelo que respondeu e cobrar pelo preço dele (bloqueando se não houver preço).
+ */
+const ESFORCO_MEDIO = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-2', 'claude-fable-5-1', 'claude-sonnet-5-5']);
 export class AdaptadorAnthropic implements Adaptador {
   readonly tipo = 'anthropic';
   private cliente: Anthropic;
   constructor(chave: string, cliente?: Anthropic) {
-    this.cliente = cliente ?? new Anthropic({ apiKey: chave, maxRetries: 2, timeout: 10 * 60_000 });
+    this.cliente = cliente ?? new Anthropic({ apiKey: chave, maxRetries: 0, timeout: 10 * 60_000 });
   }
 
   async gerar(p: PedidoModelo): Promise<RespostaModelo> {
@@ -19,11 +25,7 @@ export class AdaptadorAnthropic implements Adaptador {
         system: p.sistema,
         messages: p.mensagens.map((m) => ({ role: m.papel === 'usuario' ? 'user' : 'assistant', content: m.texto })),
       };
-      if (COM_FALLBACK.has(p.modelo)) {
-        corpo.betas = ['server-side-fallback-2026-07-01'];
-        corpo.fallbacks = 'default';
-        corpo.output_config = { effort: 'medium' };
-      }
+      if (ESFORCO_MEDIO.has(p.modelo)) corpo.output_config = { effort: 'medium' };
       const stream = this.cliente.beta.messages.stream(corpo as never, { signal: p.sinal });
       let texto = '';
       for await (const ev of stream as AsyncIterable<any>) {

@@ -1,12 +1,17 @@
-import type { Banco } from '../db.ts';
-import { buscarTexto } from '../dominio/busca.ts';
+import type { PoliticaInjecao } from '../config.ts';
+import { json, type Banco } from '../db.ts';
+import { buscarTrechos } from '../dominio/busca.ts';
 import { compartilhamento, type Agente } from '../dominio/configuracao.ts';
+import { garantirTrechosDoProjeto } from '../dominio/trechos.ts';
 import { blocoNaoConfiavel, REGRA_SEGURANCA } from '../seguranca/injecao.ts';
+import { auditar } from '../seguranca/auditoria.ts';
 import type { MensagemModelo } from '../provedores/tipos.ts';
 
 const LIMITE_MEMORIA = 12_000;
-const LIMITE_DOCUMENTOS = 16_000;
+export const LIMITE_DOCUMENTOS = 16_000;
 const LIMITE_HISTORICO = 8_000;
+
+export interface TrechoEnviado { documentoId: number; nome: string; ordem: number; texto: string }
 
 export function sistemaDoAgente(agente: Agente, projetoNome: string): string {
   return [
@@ -18,16 +23,27 @@ export function sistemaDoAgente(agente: Agente, projetoNome: string): string {
   ].join('\n');
 }
 
-export interface PacoteContexto { blocos: string[]; enviados: { memorias: number; documentos: number; historico: boolean } }
+export interface PacoteContexto {
+  blocos: string[];
+  trechos: TrechoEnviado[];
+  enviados: { memorias: number; documentos: number; historico: boolean; trechos: number };
+}
+
+export function contextoVazio(): PacoteContexto {
+  return { blocos: [], trechos: [], enviados: { memorias: 0, documentos: 0, historico: false, trechos: 0 } };
+}
 
 /**
  * Monta o contexto do projeto respeitando a política de compartilhamento do provedor.
  * Nunca mistura projetos: toda consulta é filtrada por projeto_id.
  */
-export function contextoDoProjeto(db: Banco, a: { projetoId: number; sessaoId: number; execucaoId: number; provedorId: string; pergunta: string }): PacoteContexto {
+export function contextoDoProjeto(db: Banco, a: { projetoId: number; sessaoId: number; execucaoId: number; provedorId: string; pergunta: string; politicaInjecao?: PoliticaInjecao }): PacoteContexto {
   const pol = compartilhamento(db, a.projetoId, a.provedorId);
+  const politica = a.politicaInjecao ?? 'bloquear';
   const blocos: string[] = [];
-  const enviados = { memorias: 0, documentos: 0, historico: false };
+  const trechos: TrechoEnviado[] = [];
+  const enviados = { memorias: 0, documentos: 0, historico: false, trechos: 0 };
+  const documentosIncluidos = new Set<number>();
 
   if (pol.enviar_memoria) {
     const mems = db.prepare(`SELECT tipo, conteudo, fonte, data_referencia FROM memoria WHERE projeto_id = ? AND excluida = 0
@@ -44,16 +60,42 @@ export function contextoDoProjeto(db: Banco, a: { projetoId: number; sessaoId: n
   }
 
   if (pol.enviar_documentos) {
-    const achados = buscarTexto(db, a.projetoId, a.pergunta, 8).filter((r) => r.tipo === 'documento');
+    garantirTrechosDoProjeto(db, a.projetoId);
+    const achados = buscarTrechos(db, a.projetoId, a.pergunta, 12);
     let total = 0;
+    const bloqueados = new Set<number>();
     for (const r of achados) {
-      const d = db.prepare('SELECT nome, texto FROM documento WHERE id = ? AND projeto_id = ? AND excluido = 0').get(r.ref_id, a.projetoId) as { nome: string; texto: string } | undefined;
-      if (!d) continue;
-      const trecho = d.texto.slice(0, Math.min(6000, LIMITE_DOCUMENTOS - total));
-      if (trecho.length < 200) break;
-      blocos.push(blocoNaoConfiavel(`documento: ${d.nome}`, trecho));
-      total += trecho.length; enviados.documentos++;
+      if (total >= LIMITE_DOCUMENTOS) break;
+      const restante = LIMITE_DOCUMENTOS - total;
+      if (restante < 80 && total > 0) break;
+      const t = db.prepare(`SELECT t.id, t.ordem, t.texto, t.documento_id, d.nome, d.alertas, d.excluido
+                            FROM documento_trecho t JOIN documento d ON d.id = t.documento_id
+                            WHERE t.id = ? AND t.projeto_id = ? AND d.projeto_id = ?`).get(r.ref_id, a.projetoId, a.projetoId) as
+        { id: number; ordem: number; texto: string; documento_id: number; nome: string; alertas: string; excluido: number } | undefined;
+      if (!t || t.excluido) continue;
+      const alertas = json<string[]>(t.alertas, []);
+      if (alertas.length > 0 && politica === 'bloquear') {
+        if (!bloqueados.has(t.documento_id)) {
+          bloqueados.add(t.documento_id);
+          const alvo = `documento:${t.documento_id}`;
+          const recente = db.prepare(`SELECT detalhe FROM auditoria WHERE acao = 'documento.injecao_bloqueada' AND alvo = ? ORDER BY id DESC LIMIT 8`).all(alvo) as { detalhe: string }[];
+          const marca = `"execucaoId":${a.execucaoId}`;
+          if (!recente.some((x) => x.detalhe.includes(marca))) {
+            auditar(db, 'documento.injecao_bloqueada', alvo, { projetoId: a.projetoId, nome: t.nome, motivos: alertas, politicaInjecao: politica, momento: 'contexto', execucaoId: a.execucaoId });
+          }
+        }
+        continue;
+      }
+      const pedaco = t.texto.slice(0, restante);
+      if (!pedaco) continue;
+      const aviso = alertas.length ? '; alerta de prompt injection' : '';
+      blocos.push(blocoNaoConfiavel(`documento: ${t.nome} (trecho ${t.ordem}${aviso})`, pedaco));
+      trechos.push({ documentoId: t.documento_id, nome: t.nome, ordem: t.ordem, texto: pedaco });
+      documentosIncluidos.add(t.documento_id);
+      total += pedaco.length;
     }
+    enviados.documentos = documentosIncluidos.size;
+    enviados.trechos = trechos.length;
   }
 
   if (pol.enviar_historico) {
@@ -63,7 +105,7 @@ export function contextoDoProjeto(db: Banco, a: { projetoId: number; sessaoId: n
     const texto = linhas.join('\n\n').slice(-LIMITE_HISTORICO);
     if (texto) { blocos.push(blocoNaoConfiavel('histórico desta sessão', texto)); enviados.historico = true; }
   }
-  return { blocos, enviados };
+  return { blocos, trechos, enviados };
 }
 
 export function mensagensResposta(ctx: PacoteContexto, pergunta: string): MensagemModelo[] {

@@ -14,6 +14,7 @@ import * as ws from '../dominio/workspace.ts';
 import { Orquestrador } from '../orquestracao/conselho.ts';
 import type { FabricaAdaptador } from '../provedores/registro.ts';
 import { COOKIE, entrar, sair, senhaDefinida, validarSessao } from '../seguranca/auth.ts';
+import { origemDoCliente } from '../seguranca/origem.ts';
 import { erroSeguro } from '../seguranca/redacao.ts';
 import { INTEGRACOES } from './integracoes.ts';
 
@@ -79,6 +80,8 @@ export function criarApp(o: OpcoesApp) {
   rota('GET', '/api/estado', () => ({
     modoDemonstracao: cfg.modoDemonstracao,
     chamadasPagasPermitidas: cfg.permitirChamadasPagas,
+    limitesPadrao: { sessao_usd: cfg.limiteSessaoUsd, projeto_mensal_usd: cfg.limiteProjetoMensalUsd, provedor_mensal_usd: cfg.limiteProvedorMensalUsd },
+    politicaInjecao: cfg.politicaInjecao,
     agentes: conf.listarAgentes(db),
     provedores: conf.listarProvedores(db, cfg, env),
   }));
@@ -119,7 +122,7 @@ export function criarApp(o: OpcoesApp) {
   rota('POST', '/api/agentes', (c) => conf.criarAgente(db, c.corpo));
   rota('PUT', '/api/agentes/:slug', (c) => conf.atualizarAgente(db, c.params[0], c.corpo));
   rota('GET', '/api/provedores', () => conf.listarProvedores(db, cfg, env));
-  rota('POST', '/api/provedores', (c) => conf.criarProvedorCompativel(db, c.corpo));
+  rota('POST', '/api/provedores', (c) => conf.criarProvedorCompativel(db, c.corpo, env));
   rota('PUT', '/api/provedores/:slug', (c) => conf.atualizarProvedor(db, c.params[0], c.corpo));
   rota('PUT', '/api/provedores/:slug/precos', (c) => { conf.definirPreco(db, c.params[0], c.corpo); return { ok: true }; });
   rota('GET', '/api/integracoes', () => INTEGRACOES);
@@ -133,8 +136,8 @@ export function criarApp(o: OpcoesApp) {
   rota('GET', '/api/memorias/:id/versoes', (c) => mem.versoesMemoria(db, n(c.params[0])));
 
   // --- documentos ---
-  rota('GET', '/api/projetos/:id/documentos', (c) => docs.listarDocumentos(db, n(c.params[0])));
-  rota('POST', '/api/projetos/:id/documentos', (c) => docs.enviarDocumento(db, cfg.dirArquivos, n(c.params[0]), c.corpo, cfg.limiteUploadBytes));
+  rota('GET', '/api/projetos/:id/documentos', (c) => docs.listarDocumentos(db, n(c.params[0]), cfg.politicaInjecao));
+  rota('POST', '/api/projetos/:id/documentos', (c) => docs.enviarDocumento(db, cfg.dirArquivos, n(c.params[0]), c.corpo, cfg.limiteUploadBytes, { politicaInjecao: cfg.politicaInjecao, limitesExtracao: cfg.limitesExtracao }));
   rota('DELETE', '/api/documentos/:id', (c) => { docs.excluirDocumento(db, n(c.params[0])); return { ok: true }; });
   rota('GET', '/api/documentos/:id/texto', (c) => docs.textoDocumento(db, n(c.params[0])));
   rota('GET', '/api/documentos/:id/arquivo', (c) => {
@@ -179,7 +182,7 @@ export function criarApp(o: OpcoesApp) {
       if (url.pathname === '/api/login' && req.method === 'POST') {
         validarOrigem(req);
         const corpo = await lerCorpo(req, 10_000);
-        const r = entrar(db, corpo.senha, req.socket.remoteAddress ?? '?');
+        const r = entrar(db, corpo.senha, origemDoCliente(req.socket.remoteAddress, req.headers['x-forwarded-for'], cfg));
         if ('erro' in r) return enviarJson(res, 401, { erro: r.erro });
         res.setHeader('Set-Cookie', `${COOKIE}=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${cfg.cookieSeguro ? '; Secure' : ''}`);
         return enviarJson(res, 200, { ok: true });

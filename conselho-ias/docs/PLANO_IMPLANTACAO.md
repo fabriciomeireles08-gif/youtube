@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | 0 — MVP (concluída) | Validar o fluxo do Conselho sem custo | Orquestrador, memória, arquivos, busca, limites, interface, 26 testes | Fluxo completo em demonstração, sem erro | — |
 | 1 — Ativação controlada | Primeiras chamadas reais com gasto travado | Chaves no `.env`, preços conferidos, limites (ex.: US$ 2/sessão, US$ 20/projeto, US$ 30/provedor), autorização de 1 provedor por vez | 10 perguntas reais com custo real ≤ estimativa e sem erro de integração | 1 semana |
-| 2 — Conhecimento | Usar documentos de verdade | Extração de PDF e Excel (bibliotecas mantidas), busca semântica com embeddings, citação do trecho usado | Busca encontra sinônimos; resposta cita a fonte | 2–3 semanas |
+| 2 — Conhecimento | Usar documentos de verdade | Extração de PDF/xlsx e citação do trecho (feitas na 0.4.0). Falta a busca semântica com embeddings | Busca encontra sinônimos; resposta de modelo real cita a fonte | 2–3 semanas |
 | 3 — Operação segura | Acesso fora do PC, robustez | PostgreSQL + pgvector, pg-boss, HTTPS com proxy, backup diário cifrado, 2º fator (TOTP/passkey) | Restauração de backup testada; acesso remoto com HTTPS | 3–4 semanas |
 | 4 — Integrações e colaboração | Dados corporativos e equipe | MCP somente leitura (Almoxarifado, WPMS, Sankhya, SharePoint, pendências), usuários/perfis/permissões, Codex com aprovação por ação | Cada integração aprovada formalmente, com escopo mínimo e auditoria | contínuo |
 
@@ -37,7 +37,7 @@ Dashboard sugerido (Power BI ou tela própria na etapa 3): custo por provedor/pr
 |---|---|---|
 | Gasto inesperado | Financeiro | 3 travas + limites em 3 níveis + limite no console do provedor |
 | Vazamento de dado corporativo para provedor | Confidencialidade/LGPD | Política por projeto × provedor (padrão restrito), revisão antes de ativar memória/documentos |
-| Prompt injection em documento | Resposta manipulada | Conteúdo rotulado como não confiável, alerta na tela, agentes sem ferramentas de ação |
+| Prompt injection em documento | Resposta manipulada | Conteúdo rotulado como não confiável, alerta na tela, política padrão bloqueia o envio, agentes sem ferramentas de ação |
 | Mudança de API/modelo/preço dos provedores | Falha ou custo errado | Adaptadores isolados, SDKs oficiais com versão travada, preço com fonte e data |
 | Dependência de um único PC | Disponibilidade | Etapa 3 (Postgres, backup, hospedagem) |
 | Excesso de confiança na síntese | Decisão ruim | Evidências com "verificar?", decisão sempre aprovada e editada pelo usuário |
