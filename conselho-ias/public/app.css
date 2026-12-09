@@ -167,3 +167,30 @@ pre { background: var(--superficie-2); padding: 10px; border-radius: 8px; overfl
   .tarefa-linha { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) { .marca strong { font-size: 14px; white-space: nowrap; } .cabecalho-sessao { padding: 8px 12px; } }
+
+/* Proposta visual v0.2 */
+.avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--cor); color: #fff; font-size: 11px; font-weight: 800; display: inline-grid; place-items: center; flex: 0 0 auto; letter-spacing: .02em; }
+.com-avatar { display: inline-flex; gap: 8px; align-items: center; }
+.painel-exec { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px 12px; margin: 4px 0 6px; }
+.passos { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.passos li { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; background: var(--superficie-2); color: var(--mudo); }
+.passos li.feito { background: var(--real-fundo); color: var(--real); }
+.passos li.feito::before { content: '✓ '; }
+.passos li.ativo { background: color-mix(in srgb, var(--primaria) 16%, transparent); color: var(--primaria); animation: pulsar 1.4s ease-in-out infinite; }
+.passos li.pulado { text-decoration: line-through; opacity: .6; }
+@keyframes pulsar { 50% { opacity: .55; } }
+.metricas { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+.metrica { display: flex; flex-direction: column; line-height: 1.2; }
+.metrica span { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--mudo); }
+.metrica strong { font-size: 14px; }
+.metrica.ruim strong { color: var(--perigo); }
+.metrica.origem { flex-direction: row; gap: 4px; }
+.boas-vindas { max-width: 760px; margin: 6vh auto 0; text-align: center; }
+.boas-vindas h3 { font-size: 18px; margin: 14px 0; }
+.roda { display: flex; justify-content: center; }
+.roda .avatar { width: 46px; height: 46px; font-size: 15px; margin-left: -8px; border: 3px solid var(--fundo); }
+.cartoes-modo { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; text-align: left; margin-bottom: 12px; }
+.cartao-modo { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--mudo); }
+.cartao-modo strong { color: var(--texto); font-size: 14px; }
+.msg-topo .avatar { width: 22px; height: 22px; font-size: 10px; }
+[data-tema="escuro"] .avatar, [data-tema="escuro"] .chip .bolinha { box-shadow: 0 0 0 1.5px rgba(255,255,255,.35); }

@@ -54,6 +54,10 @@
   function data(iso) { try { return new Date(iso).toLocaleString('pt-BR'); } catch (e) { return iso; } }
   function agente(id) { return (E.estado.agentes || []).find(function (a) { return a.id === id; }); }
   function provedor(id) { return (E.estado.provedores || []).find(function (p) { return p.id === id; }); }
+  function avatar(a, nome) {
+    var n = (a && a.nome) || nome || '?';
+    return h('span', { class: 'avatar', style: '--cor:' + ((a && a.cor) || '#94a3b8'), title: n, texto: n.replace(/[^A-Za-zÀ-ú0-9]/g, '').slice(0, 2).toUpperCase() });
+  }
   var ROTULO_ORIGEM = { demonstracao: 'Demonstração', real: 'Modelo conectado', local: 'Sem IA', indisponivel: 'Indisponível', usuario: '' };
   function seloOrigem(origem) { return h('span', { class: 'selo ' + origem, texto: ROTULO_ORIGEM[origem] || origem }); }
   var ROTULO_STATUS = { transmitindo: 'respondendo…', erro: 'erro', bloqueada: 'bloqueada', cancelada: 'interrompida', indisponivel: 'indisponível', pendente: 'aguardando' };
@@ -205,14 +209,22 @@
     if (E.modo === 'execucao') return desenharExecucao(conv);
     var execs = E.detalhe.execucoes;
     if (!execs.length) {
-      anexar(conv, h('div', { class: 'vazio' }, h('h3', { texto: 'Comece uma conversa' }),
-        h('p', { texto: 'Conselho: respostas independentes → revisão cruzada → síntese da Eva com consensos e divergências.' }),
-        h('p', { class: 'mudo', texto: 'Use @gpt, @claude, @grok, @codex para direcionar. Respostas de demonstração aparecem sempre rotuladas.' })));
+      var ag = E.estado.agentes.filter(function (a) { return a.ativo; });
+      anexar(conv, h('div', { class: 'boas-vindas' },
+        h('div', { class: 'roda' }, ag.map(function (a) { return avatar(a); })),
+        h('h3', { texto: 'Como o Conselho trabalha' }),
+        h('div', { class: 'cartoes-modo' },
+          cartaoModo('Individual', 'Uma conversa direta com um agente. Use @nome ou escolha abaixo.'),
+          cartaoModo('Comparação', 'A mesma pergunta para vários agentes em paralelo, lado a lado.'),
+          cartaoModo('Conselho', 'Respostas independentes → revisão cruzada → síntese da Eva com consensos, divergências e evidências.'),
+          cartaoModo('Execução', 'Decisões salvas viram plano de ação com responsáveis e prazos.')),
+        h('p', { class: 'mudo', texto: 'Toda resposta mostra a origem: Modelo conectado, Demonstração ou Sem IA.' })));
     }
     execs.forEach(function (ex) { anexar(conv, blocoExecucao(ex)); });
     conv.scrollTop = conv.scrollHeight;
   }
 
+  function cartaoModo(t, d) { return h('div', { class: 'cartao-modo' }, h('strong', { texto: t }), h('span', { texto: d })); }
   var NOME_MODO = { individual: 'Individual', comparacao: 'Comparação', conselho: 'Conselho' };
   function blocoExecucao(ex) {
     var msgs = E.detalhe.mensagens.filter(function (m) { return m.execucao_id === ex.id; });
@@ -221,6 +233,7 @@
     var bloco = h('section', { class: 'execucao', 'data-exec': ex.id },
       h('div', { class: 'pergunta', texto: pergunta ? pergunta.conteudo : ex.pergunta }),
       h('div', { class: 'meta-exec', texto: NOME_MODO[ex.modo] + ' · ' + participantes.join(', ') + ' · ' + data(ex.iniciado_em) + ' · ' + rotuloStatusExec(ex) }));
+    anexar(bloco, painelExecucao(ex, msgs));
     var grupos = {};
     msgs.filter(function (m) { return m.etapa === 'resposta' || m.etapa === 'revisao'; }).forEach(function (m) {
       var k = m.rodada + ':' + m.etapa; (grupos[k] = grupos[k] || []).push(m);
@@ -241,6 +254,34 @@
     if (acoes.childNodes.length) anexar(bloco, acoes);
     return bloco;
   }
+  function painelExecucao(ex, msgs) {
+    var agentesMsgs = msgs.filter(function (m) { return m.etapa !== 'pergunta'; });
+    var ok = agentesMsgs.filter(function (m) { return m.status === 'concluida'; }).length;
+    var falhas = agentesMsgs.filter(function (m) { return ['erro', 'bloqueada', 'indisponivel'].indexOf(m.status) >= 0; }).length;
+    var custo = agentesMsgs.reduce(function (t, m) { return t + (m.origem === 'real' ? (m.custo_usd !== null ? m.custo_usd : (m.custo_estimado_usd || 0)) : 0); }, 0);
+    var fim = ex.concluido_em ? new Date(ex.concluido_em) : new Date();
+    var duracao = (fim - new Date(ex.iniciado_em)) / 1000;
+    var origens = {};
+    agentesMsgs.forEach(function (m) { origens[m.status === 'indisponivel' ? 'indisponivel' : m.origem] = 1; });
+    var passos = null;
+    if (ex.modo === 'conselho') {
+      var temResp = msgs.some(function (m) { return m.etapa === 'resposta'; });
+      var temRev = msgs.some(function (m) { return m.etapa === 'revisao'; });
+      var temSint = E.detalhe.sinteses.some(function (s) { return s.execucao_id === ex.id; }) || msgs.some(function (m) { return m.etapa === 'sintese'; });
+      var rodando = ex.status === 'executando';
+      var estado = function (feito, proximoFeito) { return proximoFeito || (feito && !rodando) ? 'feito' : feito ? 'ativo' : 'pendente'; };
+      passos = h('ol', { class: 'passos' },
+        h('li', { class: estado(temResp, temRev || temSint), texto: '1 Respostas independentes' }),
+        h('li', { class: temRev ? estado(true, temSint) : (temSint ? 'pulado' : 'pendente'), texto: temSint && !temRev ? '2 Revisão (não aplicável)' : '2 Revisão cruzada' }),
+        h('li', { class: estado(temSint, false), texto: '3 Síntese da Eva' }));
+    }
+    return h('div', { class: 'painel-exec' }, passos,
+      h('div', { class: 'metricas' },
+        metrica('Concluídas', ok), metrica('Falhas', falhas, falhas ? 'ruim' : ''), metrica('Tempo', duracao.toFixed(1) + ' s'),
+        metrica('Custo real', origens.real ? usd(custo) : 'US$ 0'),
+        h('div', { class: 'metrica origem' }, Object.keys(origens).map(seloOrigem))));
+  }
+  function metrica(rotulo, valor, cls) { return h('div', { class: 'metrica ' + (cls || '') }, h('span', { texto: rotulo }), h('strong', { texto: String(valor) })); }
   function rotuloStatusExec(ex) {
     return { executando: 'em execução', concluida: 'concluída', cancelada: 'interrompida', erro: 'erro', interrompida: 'interrompida (servidor reiniciou)' }[ex.status] || ex.status;
   }
@@ -257,6 +298,7 @@
     if (m.origem === 'real') rodape.push(h('span', { title: 'Estimativa prévia (teto) e custo real calculado com o uso informado pelo provedor', texto: 'estimado ' + usd(m.custo_estimado_usd) + ' · real ' + usd(m.custo_usd) }));
     return h('article', { class: 'msg cartao', style: '--cor:' + (a.cor || '#94a3b8'), 'data-msg': m.id },
       h('div', { class: 'msg-topo' },
+        avatar(a, m.agente_nome || m.autor),
         h('span', { class: 'msg-nome', texto: m.agente_nome || m.autor }),
         h('span', { class: 'msg-modelo', texto: (m.modelo || '') + (m.provedor_id ? ' · ' + m.provedor_id : '') }),
         m.status === 'indisponivel' ? seloOrigem('indisponivel') : seloOrigem(m.origem),
@@ -450,7 +492,7 @@
     E.estado.agentes.forEach(function (a) {
       var p = provedor(a.provedor_id) || {};
       anexar(c, h('div', { class: 'bloco', style: 'border-left:4px solid ' + a.cor },
-        h('h4', null, h('span', { texto: a.nome + ' (@' + a.id + ')' + (a.coordenador ? ' — coordenadora' : '') }),
+        h('h4', null, h('span', { class: 'com-avatar' }, avatar(a), h('span', { texto: a.nome + ' (@' + a.id + ')' + (a.coordenador ? ' — coordenadora' : '') })),
           h('span', { class: 'selo ' + (p.situacao === 'conectado' ? 'real' : p.situacao), texto: p.situacao === 'conectado' ? 'conectado' : p.situacao === 'demonstracao' ? 'demonstração' : 'indisponível' })),
         h('div', { class: 'mudo', texto: a.funcao }),
         h('div', { style: 'font-size:12px', texto: (p.nome || a.provedor_id) + ' · ' + a.modelo + (a.ativo ? '' : ' · INATIVO') }),

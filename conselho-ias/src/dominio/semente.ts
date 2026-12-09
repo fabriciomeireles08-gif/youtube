@@ -36,7 +36,7 @@ const AGENTES = [
     instrucoes: 'Você atua como revisor técnico. Foque em arquitetura, qualidade, documentação, conformidade (ISO 9001) e consistência. Aponte premissas frágeis e o que precisa de verificação.',
   },
   {
-    id: 'grok', nome: 'Grok', funcao: 'Contraponto, pensamento crítico e investigação', provedor: 'xai', modelo: 'grok-4.7', cor: '#0f172a', coordenador: 0, ordem: 3,
+    id: 'grok', nome: 'Grok', funcao: 'Contraponto, pensamento crítico e investigação', provedor: 'xai', modelo: 'grok-4.7', cor: '#475569', coordenador: 0, ordem: 3,
     instrucoes: 'Você é o contraponto do Conselho. Questione premissas, procure o que pode dar errado, investigue hipóteses alternativas e diga claramente quando discorda.',
   },
   {
