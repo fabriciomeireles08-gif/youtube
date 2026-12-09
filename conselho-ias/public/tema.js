@@ -1,5 +1,6 @@
-// Aplica o tema salvo antes da pintura, para não piscar.
+// Tema claro (fundo branco) é o padrão; o escuro só entra se o usuário escolher no botão.
 (function () {
-  var t = localStorage.getItem('conselho-tema') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'escuro' : 'claro');
+  var t = 'claro';
+  try { t = localStorage.getItem('conselho-tema-v2') || 'claro'; } catch (e) {}
   document.documentElement.dataset.tema = t;
 })();

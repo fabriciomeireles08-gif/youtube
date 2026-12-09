@@ -82,7 +82,7 @@
   $('#sair').addEventListener('click', function () { api('/api/logout', { method: 'POST' }).then(mostrarLogin); });
   $('#alternar-tema').addEventListener('click', function () {
     var t = document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro';
-    document.documentElement.dataset.tema = t; localStorage.setItem('conselho-tema', t);
+    document.documentElement.dataset.tema = t; try { localStorage.setItem('conselho-tema-v2', t); } catch (e) {};
   });
   $('#abrir-menu').addEventListener('click', function () { $('#lateral').classList.toggle('aberto'); });
   $('#abrir-painel').addEventListener('click', function () { $('#painel').classList.toggle('aberto'); });

@@ -1,6 +1,6 @@
 [hidden] { display: none !important; }
 :root {
-  --fundo: #f5f6fa; --superficie: #ffffff; --superficie-2: #f0f2f7; --borda: #e2e5ee; --texto: #1c2233; --mudo: #667085;
+  --fundo: #ffffff; --superficie: #ffffff; --superficie-2: #f4f5f8; --borda: #e2e5ee; --texto: #1c2233; --mudo: #667085;
   --primaria: #4f46e5; --primaria-texto: #fff; --perigo: #c62828; --alerta: #b45309; --alerta-fundo: #fff7e6; --ok: #15803d;
   --demo: #b45309; --demo-fundo: #fff4de; --real: #15803d; --real-fundo: #e7f7ec; --indisp: #6b7280; --indisp-fundo: #eef0f3;
   --sintese: #f5f3ff; --sintese-borda: #c4b5fd; --sombra: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
