@@ -585,14 +585,20 @@
     if (!E.projetoId) return;
     var entrada = h('input', { type: 'file', multiple: true, accept: '.pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.webp,.gif,.html,.htm,.txt,.md,.json' });
     anexar(c, [h('div', { class: 'bloco' }, h('h4', { texto: 'Biblioteca do projeto' }), entrada,
-      h('p', { class: 'mudo', style: 'font-size:12px', texto: 'Texto, CSV, HTML e JSON: conteúdo extraído e pesquisável. PDF e Excel: guardados; extração na etapa 2. Imagens: guardadas. Documentos são enviados aos modelos só se a política do projeto permitir (aba Integrações).' }))]);
+      h('p', { class: 'mudo', style: 'font-size:12px', texto: 'PDF e Excel (.xlsx) têm o texto extraído aqui no servidor (com limite de páginas, linhas e tempo). CSV, texto, HTML e JSON também. .xls antigo fica pendente. Imagens são só guardadas. Política de prompt injection agora: ' + ((E.estado && E.estado.politicaInjecao) === 'alertar' ? 'alertar (envia marcado como não confiável)' : 'bloquear (não envia ao modelo)') + '. Documentos só seguem para o provedor se a política do projeto permitir (aba Integrações).' }))]);
     entrada.addEventListener('change', function () {
       Array.prototype.forEach.call(entrada.files, function (arq) {
         var leitor = new FileReader();
         leitor.onload = function () {
           var b64 = String(leitor.result).split(',')[1] || '';
           api('/api/projetos/' + E.projetoId + '/documentos', { method: 'POST', corpo: { nome: arq.name, conteudoBase64: b64 } })
-            .then(function (d) { avisar(d.alertas.length ? 'Enviado com ALERTA de possível prompt injection.' : 'Arquivo enviado.', d.alertas.length > 0); carregarProjetos(); desenharPainel(); }).catch(falha);
+            .then(function (d) {
+              if (d.bloqueado_injecao) avisar('Arquivo guardado, mas BLOQUEADO: não vai aos modelos. ' + d.alertas.join('; '), true);
+              else if (d.alertas && d.alertas.length) avisar('Enviado com ALERTA (política alertar): ' + d.alertas.join('; '), true);
+              else if (d.extracao === 'erro') avisar('Arquivo guardado, mas a extração falhou: ' + (d.extracao_detalhe || 'erro'), true);
+              else avisar('Arquivo enviado.');
+              carregarProjetos(); desenharPainel();
+            }).catch(falha);
         };
         leitor.readAsDataURL(arq);
       });
@@ -602,10 +608,12 @@
       if (!ds.length) anexar(lista, h('p', { class: 'mudo', texto: 'Nenhum arquivo.' }));
       ds.forEach(function (d) {
         anexar(lista, h('div', { class: 'bloco' }, h('h4', { texto: d.nome }),
-          h('div', { class: 'mudo', style: 'font-size:12px', texto: (d.tamanho / 1024).toFixed(1) + ' KB · ' + ({ ok: d.caracteres + ' caracteres extraídos', sem_texto: 'imagem (sem texto)', pendente: 'extração de texto pendente' })[d.extracao] + ' · ' + data(d.criado_em) }),
-          d.alertas.length ? h('div', { class: 'nota alerta', texto: '⚠ Possível prompt injection: ' + d.alertas.join('; ') + '. O conteúdo sempre vai aos modelos marcado como não confiável.' }) : null,
+          h('div', { class: 'mudo', style: 'font-size:12px', texto: (d.tamanho / 1024).toFixed(1) + ' KB · ' + ({ ok: d.caracteres + ' caracteres extraídos', sem_texto: 'sem texto extraível', pendente: 'extração pendente', erro: 'erro na extração' })[d.extracao] + (d.extracao_detalhe ? ' · ' + d.extracao_detalhe : '') + ' · ' + data(d.criado_em) }),
+          d.alertas.length ? h('div', { class: 'nota alerta', texto: d.bloqueado_injecao
+            ? '⚠ Bloqueado: este documento NÃO é enviado aos modelos. Motivo: ' + d.alertas.join('; ') + '. Política: bloquear (CONSELHO_POLITICA_INJECAO).'
+            : '⚠ Possível prompt injection: ' + d.alertas.join('; ') + '. Política: alertar — o conteúdo vai aos modelos marcado como não confiável.' }) : null,
           h('div', { class: 'bloco-acoes' },
-            d.extracao === 'ok' ? h('button', { texto: 'Ver texto', onclick: function () { api('/api/documentos/' + d.id + '/texto').then(function (t) { dialogo(t.nome, h('pre', { texto: t.texto.slice(0, 20000) })); }).catch(falha); } }) : null,
+            d.caracteres > 0 ? h('button', { texto: 'Ver texto', onclick: function () { api('/api/documentos/' + d.id + '/texto').then(function (t) { dialogo(t.nome, h('pre', { texto: t.texto.slice(0, 20000) })); }).catch(falha); } }) : null,
             h('a', { class: 'link', href: '/api/documentos/' + d.id + '/arquivo', texto: 'Baixar' }),
             h('button', { class: 'perigo', texto: 'Excluir', onclick: function () { if (confirm('Excluir "' + d.nome + '" do projeto?')) api('/api/documentos/' + d.id, { method: 'DELETE' }).then(function () { carregarProjetos(); desenharPainel(); }).catch(falha); } }))));
       });

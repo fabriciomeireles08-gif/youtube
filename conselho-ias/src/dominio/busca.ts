@@ -1,6 +1,6 @@
 import type { Banco } from '../db.ts';
 
-export type TipoIndice = 'memoria' | 'documento' | 'mensagem';
+export type TipoIndice = 'memoria' | 'documento' | 'documento_trecho' | 'mensagem';
 
 export function indexar(db: Banco, tipo: TipoIndice, refId: number, projetoId: number, titulo: string, texto: string): void {
   removerIndice(db, tipo, refId);
@@ -12,22 +12,58 @@ export function removerIndice(db: Banco, tipo: TipoIndice, refId: number): void 
   db.prepare('DELETE FROM busca WHERE tipo = ? AND ref_id = ?').run(tipo, String(refId));
 }
 
+const PALAVRAS_VAZIAS = new Set('a o os as de do da dos das que qual quais em no na nos nas um uma uns umas para por com sem sob se ou e ao aos como mais menos sobre entre the of and to for'.split(' '));
+
 /** Converte a consulta do usuário em termos FTS5 seguros (sem operadores injetáveis). */
+function termosFts(q: string): string[] {
+  return (q.normalize('NFKC').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 12);
+}
+
 function consultaFts(q: string): string {
-  const termos = q.normalize('NFKC').match(/[\p{L}\p{N}]+/gu) ?? [];
-  return termos.slice(0, 12).map((t) => `"${t}"*`).join(' ');
+  return termosFts(q).map((t) => `"${t}"*`).join(' ');
+}
+
+/**
+ * Termos da pergunta para achar trechos. Tira palavra vazia ("qual", "do") antes de cortar,
+ * e fica com os mais longos (mais específicos). A busca é OU: uma pergunta pode citar dois
+ * documentos, e nenhum trecho sozinho contém todas as palavras.
+ */
+function termosDaPergunta(q: string): string[] {
+  const todos = (q.normalize('NFKC').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 24);
+  const uteis = todos.filter((t) => {
+    const n = t.toLowerCase();
+    if (PALAVRAS_VAZIAS.has(n)) return false;
+    return t.length >= 3 || /\d/.test(t);
+  });
+  const lista = [...new Set(uteis.length ? uteis : todos)];
+  lista.sort((a, b) => b.length - a.length || a.localeCompare(b));
+  return lista.slice(0, 8);
 }
 
 export interface Resultado { tipo: string; ref_id: number; titulo: string; trecho: string; pontuacao: number; metodo: string }
 
-/** Busca textual (FTS5, sem acento) restrita ao projeto. */
-export function buscarTexto(db: Banco, projetoId: number, q: string, limite = 20): Resultado[] {
-  const f = consultaFts(q);
-  if (!f) return [];
-  const linhas = db.prepare(`SELECT tipo, ref_id, titulo, snippet(busca, 4, '[', ']', ' … ', 18) AS trecho, bm25(busca) AS rank
-                             FROM busca WHERE busca MATCH ? AND projeto_id = ? ORDER BY rank LIMIT ?`)
-    .all(f, String(projetoId), limite) as any[];
+function executarBusca(db: Banco, projetoId: number, fts: string, limite: number, tipo?: TipoIndice): Resultado[] {
+  if (!fts) return [];
+  const linhas = (tipo
+    ? db.prepare(`SELECT tipo, ref_id, titulo, snippet(busca, 4, '[', ']', ' … ', 18) AS trecho, bm25(busca) AS rank
+                  FROM busca WHERE busca MATCH ? AND projeto_id = ? AND tipo = ? ORDER BY rank LIMIT ?`)
+      .all(fts, String(projetoId), tipo, limite)
+    : db.prepare(`SELECT tipo, ref_id, titulo, snippet(busca, 4, '[', ']', ' … ', 18) AS trecho, bm25(busca) AS rank
+                  FROM busca WHERE busca MATCH ? AND projeto_id = ? ORDER BY rank LIMIT ?`)
+      .all(fts, String(projetoId), limite)) as any[];
   return linhas.map((l) => ({ tipo: l.tipo, ref_id: Number(l.ref_id), titulo: l.titulo, trecho: l.trecho, pontuacao: -l.rank, metodo: 'textual' }));
+}
+
+/** Busca textual (FTS5, sem acento) restrita ao projeto. `tipo` limita a uma classe do índice (ex.: documento_trecho). */
+export function buscarTexto(db: Banco, projetoId: number, q: string, limite = 20, tipo?: TipoIndice): Resultado[] {
+  return executarBusca(db, projetoId, consultaFts(q), limite, tipo);
+}
+
+/** Trechos de documento mais relevantes para uma pergunta. Sempre filtrado por projeto e pelo tipo documento_trecho. */
+export function buscarTrechos(db: Banco, projetoId: number, q: string, limite = 12): Resultado[] {
+  const termos = termosDaPergunta(q);
+  if (!termos.length) return [];
+  return executarBusca(db, projetoId, termos.map((t) => `"${t}"*`).join(' OR '), limite, 'documento_trecho');
 }
 
 // ---- Similaridade local (aproximação semântica sem IA) ----

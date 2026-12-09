@@ -10,10 +10,10 @@ import { classificarErro, type MensagemModelo } from '../provedores/tipos.ts';
 import { auditar } from '../seguranca/auditoria.ts';
 import { erroSeguro } from '../seguranca/redacao.ts';
 import {
-  contextoDoProjeto, interpretarSintese, mensagensResposta, mensagensRevisao, mensagensSintese, sinteseLocal, sistemaDoAgente,
+  contextoDoProjeto, contextoVazio, interpretarSintese, mensagensResposta, mensagensRevisao, mensagensSintese, sinteseLocal, sistemaDoAgente,
   type SinteseEstruturada,
 } from './contexto.ts';
-import { respostaDemo, revisaoDemo, ROTULO_DEMO, sinteseDemo, transmitirDemo } from './demonstracao.ts';
+import { anexarFontesDemo, respostaDemo, revisaoDemo, ROTULO_DEMO, sinteseDemo, transmitirDemo } from './demonstracao.ts';
 
 export type Modo = 'individual' | 'comparacao' | 'conselho';
 export interface Evento { seq: number; tipo: string; [k: string]: unknown }
@@ -293,9 +293,9 @@ export class Orquestrador {
     }
 
     const real = situacao.modo === 'real';
-    const ctx = real
-      ? contextoDoProjeto(this.db, { projetoId: projeto.id, sessaoId: ex.sessao_id, execucaoId: ex.id, provedorId: agente.provedor_id, pergunta: ex.pergunta })
-      : { blocos: [], enviados: { memorias: 0, documentos: 0, historico: false } };
+    const ctx = real || situacao.modo === 'demonstracao'
+      ? contextoDoProjeto(this.db, { projetoId: projeto.id, sessaoId: ex.sessao_id, execucaoId: ex.id, provedorId: agente.provedor_id, pergunta: ex.pergunta, politicaInjecao: this.cfg.politicaInjecao })
+      : contextoVazio();
     const sistema = sistemaDoAgente(agente, projeto.nome);
     const mensagens = real ? construir(ctx) : [];
 
@@ -351,7 +351,8 @@ export class Orquestrador {
           custoReal = Number.isFinite(c) ? c : null; // sem tarifa para o tamanho real: fica a estimativa (nunca subestima)
         }
       } else {
-        await transmitirDemo(demo(), this.cfg.atrasoDemonstracaoMs, sinalChamada, aoTexto);
+        const base = demo();
+        await transmitirDemo(etapa === 'resposta' ? anexarFontesDemo(base, ctx.trechos) : base, this.cfg.atrasoDemonstracaoMs, sinalChamada, aoTexto);
       }
       this.db.prepare(`UPDATE mensagem SET conteudo = ?, status = 'concluida', erro = ?, tokens_entrada = ?, tokens_saida = ?, custo_usd = ?, duracao_ms = ?, concluido_em = ? WHERE id = ?`)
         .run(acumulado, aviso ?? null, tokensEntrada, tokensSaida, custoReal, Date.now() - inicio, agora(), id);

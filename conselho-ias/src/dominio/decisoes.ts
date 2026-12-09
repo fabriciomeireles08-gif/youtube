@@ -77,7 +77,7 @@ export function exportarProjeto(db: Banco, projetoId: number) {
     projeto,
     memorias: db.prepare('SELECT * FROM memoria WHERE projeto_id = ?').all(projetoId),
     memoria_versoes: db.prepare('SELECT v.* FROM memoria_versao v JOIN memoria m ON m.id = v.memoria_id WHERE m.projeto_id = ? ORDER BY v.memoria_id, v.versao').all(projetoId),
-    documentos: db.prepare('SELECT id, nome, mime, tamanho, sha256, extracao, alertas, excluido, criado_em, texto FROM documento WHERE projeto_id = ?').all(projetoId),
+    documentos: db.prepare('SELECT id, nome, mime, tamanho, sha256, extracao, extracao_detalhe, alertas, excluido, criado_em, texto FROM documento WHERE projeto_id = ?').all(projetoId),
     salas,
     sessoes: sessoes.map((s) => ({
       ...s,
