@@ -26,6 +26,8 @@ O sistema abre em **modo demonstração**: tudo funciona, mas as respostas são 
 | `CONSELHO_MODO_DEMONSTRACAO` | `sim` | `nao` mostra agentes sem conexão como indisponíveis. |
 | `CONSELHO_COOKIE_SEGURO` | `nao` | `sim` quando servido por HTTPS. |
 | `CONSELHO_LIMITE_UPLOAD_MB` | 15 | Tamanho máximo de arquivo. |
+| `CONSELHO_HOSTS_COMPATIVEIS` | vazio | Hosts extras (nomes DNS, separados por vírgula) liberados para provedores compatíveis. Só o dono edita aqui; a API/tela não altera. IP e localhost nunca são aceitos. |
+| `CONSELHO_COMPAT_<NOME>` | vazio | Chave de um provedor compatível cadastrado (a variável precisa ter este prefixo). |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `GEMINI_API_KEY` | vazio | Chaves (somente no servidor). |
 
 ## Backup

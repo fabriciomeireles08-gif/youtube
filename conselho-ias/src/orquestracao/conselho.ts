@@ -28,6 +28,11 @@ interface MensagemReg {
 
 const TEMPO_MAXIMO_CHAMADA_MS = 5 * 60_000;
 
+/** Chave de idempotência base de uma chamada: e{execução}:r{rodada}:{etapa}:{agente}. */
+export function chaveBase(execucaoId: number, rodada: number, etapa: string, agenteId: string): string {
+  return `e${execucaoId}:r${rodada}:${etapa}:${agenteId}`;
+}
+
 /** Lê @menções válidas do texto. */
 export function extrairMencoes(textoPergunta: string, ids: string[]): string[] {
   const achados = [...textoPergunta.matchAll(/@([a-z][a-z0-9_]*)/gi)].map((m) => m[1].toLowerCase());
@@ -260,11 +265,15 @@ export class Orquestrador {
     ex: Execucao, agente: Agente, situacao: Situacao, rodada: number, etapa: 'resposta' | 'revisao' | 'sintese',
     construir: (ctx: ReturnType<typeof contextoDoProjeto>) => MensagemModelo[], demo: () => string, sinal: AbortSignal,
   ): Promise<MensagemReg | null> {
-    const base = `e${ex.id}:r${rodada}:${etapa}:${agente.id}`;
-    const pronta = this.db.prepare(`SELECT * FROM mensagem WHERE execucao_id = ? AND chave_idempotencia LIKE ? AND status = 'concluida'`)
-      .get(ex.id, `${base}%`) as MensagemReg | undefined;
+    const base = chaveBase(ex.id, rodada, etapa, agente.id);
+    // Comparação EXATA (sem LIKE): a chave é `base` ou `base#N` (novas tentativas após erro). Um agente nunca casa com outro.
+    const pronta = this.db.prepare(`SELECT * FROM mensagem WHERE execucao_id = ? AND status = 'concluida'
+                                    AND (chave_idempotencia = ? OR substr(chave_idempotencia, 1, ?) = ?)`)
+      .get(ex.id, base, base.length + 1, `${base}#`) as MensagemReg | undefined;
     if (pronta) return pronta; // já concluída antes: não chama (nem cobra) de novo
-    const tentativas = (this.db.prepare(`SELECT COUNT(*) AS n FROM mensagem WHERE execucao_id = ? AND chave_idempotencia LIKE ?`).get(ex.id, `${base}%`) as { n: number }).n;
+    const tentativas = (this.db.prepare(`SELECT COUNT(*) AS n FROM mensagem WHERE execucao_id = ?
+                                         AND (chave_idempotencia = ? OR substr(chave_idempotencia, 1, ?) = ?)`)
+      .get(ex.id, base, base.length + 1, `${base}#`) as { n: number }).n;
     const chave = tentativas === 0 ? base : `${base}#${tentativas + 1}`;
 
     const sessao = obterSessao(this.db, ex.sessao_id);

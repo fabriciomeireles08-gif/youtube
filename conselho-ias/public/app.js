@@ -679,9 +679,9 @@
       } })]);
   }
   function novoProvedor() {
-    var id = h('input', { placeholder: 'ex.: local' }), nome = h('input', { placeholder: 'ex.: Ollama local' }), base = h('input', { placeholder: 'https://… ou http://localhost:11434/v1' }), varr = h('input', { placeholder: 'ex.: LOCAL_API_KEY' });
+    var id = h('input', { placeholder: 'ex.: groq' }), nome = h('input', { placeholder: 'ex.: Groq' }), base = h('input', { placeholder: 'https://api.groq.com/openai/v1 (só hosts permitidos)' }), varr = h('input', { placeholder: 'ex.: CONSELHO_COMPAT_GROQ' });
     var d = dialogo('Novo provedor compatível (Chat Completions)', [h('div', { class: 'linha' }, h('label', { texto: 'Identificador' }, id), h('label', { texto: 'Nome' }, nome)), h('label', { texto: 'URL base da API' }, base), h('label', { texto: 'Variável de ambiente da chave (no servidor)' }, varr),
-      h('p', { class: 'nota', texto: 'A chave nunca é digitada aqui: ela fica no arquivo .env do servidor.' })],
+      h('p', { class: 'nota', texto: 'A chave nunca é digitada aqui: ela fica no arquivo .env do servidor, numa variável CONSELHO_COMPAT_NOME. Só HTTPS e hosts permitidos (CONSELHO_HOSTS_COMPATIVEIS no .env libera outros). Sem localhost nem IP.' })],
       [h('button', { class: 'primario', texto: 'Criar', onclick: function () {
         api('/api/provedores', { method: 'POST', corpo: { id: id.value, nome: nome.value, base_url: base.value, variavel_chave: varr.value } }).then(function () { d.close(); return carregarEstado(); }).catch(falha);
       } })]);

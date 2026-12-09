@@ -1,5 +1,6 @@
 import type { Configuracao } from '../config.ts';
 import { agora, transacao, type Banco } from '../db.ts';
+import { validarUrlCompativel, validarVariavelCompativel } from '../provedores/politica.ts';
 import { pendenciasConexao, type Provedor } from '../provedores/registro.ts';
 import { auditar } from '../seguranca/auditoria.ts';
 import { invalido, naoEncontrado, numeroOpcional, texto } from './erros.ts';
@@ -80,9 +81,9 @@ export function listarProvedores(db: Banco, cfg: Configuracao, env: NodeJS.Proce
     const pend = pendenciasConexao(p, cfg, env);
     return {
       ...p,
-      chave_configurada: !!env[p.variavel_chave],
+      chave_configurada: !pend.some((x) => x.startsWith('configuração de destino recusada')) && !!env[p.variavel_chave],
       pendencias: pend,
-      situacao: pend.length === 0 ? 'conectado' : cfg.modoDemonstracao && p.habilitado ? 'demonstracao' : 'indisponivel',
+      situacao: pend.length === 0 ? 'conectado' : cfg.modoDemonstracao && p.habilitado && !pend.some((x) => x.startsWith('configuração de destino recusada')) ? 'demonstracao' : 'indisponivel',
       gasto_real_usd: (db.prepare(`SELECT COALESCE(SUM(COALESCE(custo_usd, custo_estimado_usd)),0) AS t FROM mensagem WHERE provedor_id = ? AND origem = 'real'`).get(p.id) as { t: number }).t,
       precos: db.prepare('SELECT * FROM modelo_preco WHERE provedor_id = ? ORDER BY modelo').all(p.id),
     };
@@ -104,18 +105,19 @@ export function atualizarProvedor(db: Banco, id: string, d: Record<string, unkno
   return obterProvedor(db, id);
 }
 
-export function criarProvedorCompativel(db: Banco, d: Record<string, unknown>) {
+export function criarProvedorCompativel(db: Banco, d: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env) {
   const id = texto(d.id, 'o identificador', 30).toLowerCase();
   if (!/^[a-z][a-z0-9_]*$/.test(id)) throw invalido('Identificador inválido.');
   const base = texto(d.base_url, 'a URL base', 300);
-  let url: URL;
-  try { url = new URL(base); } catch { throw invalido('URL base inválida.'); }
-  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) throw invalido('Use HTTPS (HTTP só para modelos locais).');
+  const erroUrl = validarUrlCompativel(base, env);
+  if (erroUrl) throw invalido(erroUrl);
   const variavel = texto(d.variavel_chave, 'a variável de ambiente da chave', 60);
-  if (!/^[A-Z][A-Z0-9_]*$/.test(variavel)) throw invalido('Variável: letras maiúsculas, números e _.');
+  const erroVar = validarVariavelCompativel(variavel);
+  if (erroVar) throw invalido(erroVar);
+  if (db.prepare('SELECT 1 FROM provedor WHERE variavel_chave = ?').get(variavel)) throw invalido('Essa variável de chave já é usada por outro provedor.');
   db.prepare(`INSERT INTO provedor (id, nome, tipo, base_url, variavel_chave, criado_em) VALUES (?, ?, 'openai_compat', ?, ?, ?)`)
     .run(id, texto(d.nome, 'o nome', 60), base, variavel, agora());
-  auditar(db, 'provedor.criado', `provedor:${id}`, { base_url: base });
+  auditar(db, 'provedor.criado', `provedor:${id}`, { base_url: base, variavel_chave: variavel });
   return obterProvedor(db, id);
 }
 

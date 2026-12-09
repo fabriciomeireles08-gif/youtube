@@ -20,7 +20,7 @@ auditoria (imutável) ; busca (índice FTS5) ; configuracao ; sessao_login
 | `modelo_preco` | Preço por modelo com fonte e data de consulta | preços ≥ 0 |
 | `agente` | Papel configurado (função, instruções, provedor, modelo) | uma única coordenadora (índice único parcial) |
 | `execucao` | Pergunta + modo + participantes + status | status restrito |
-| `mensagem` | Pergunta, resposta, revisão ou síntese, com origem, status, tokens, custo estimado e real, tempo | chave de idempotência única; conteúdo imutável após finalizar (gatilho) |
+| `mensagem` | Pergunta, resposta, revisão ou síntese, com origem, status, tokens, custo estimado e real, tempo | chave de idempotência única (comparada por igualdade exata); identidade imutável sempre, nenhuma coluna muda após finalizar e sem DELETE (migração 002) |
 | `sintese` | Consensos, divergências, evidências, riscos, recomendação (JSON) e origem | — |
 | `decisao`, `tarefa` | Decisão final e plano de ação | status de tarefa restrito |
 | `memoria`, `memoria_versao` | Fatos/regras/decisões/fontes com data; histórico completo | histórico sem UPDATE/DELETE (gatilhos) |

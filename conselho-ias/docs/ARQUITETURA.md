@@ -107,7 +107,7 @@ interface Adaptador { tipo: string; gerar(p: PedidoModelo): Promise<RespostaMode
 | OpenAI | `openai`, Responses API com streaming | GPT e Codex são agentes sobre a mesma conta |
 | xAI | `openai` com `baseURL https://api.x.ai/v1`, Responses API | Confiança média na compatibilidade total da Responses API do xAI; validar na etapa de ativação |
 | Gemini | `@google/genai`, `generateContentStream` | Agente cadastrado inativo por padrão |
-| Compatível | `openai`, Chat Completions | Modelos locais (Ollama, LM Studio) ou outros fornecedores |
+| Compatível | `openai`, Chat Completions | Outros fornecedores compatíveis em hosts HTTPS da allow-list (ver SEGURANCA.md). Modelos locais (localhost/IP) são recusados por segurança |
 
 **Codex:** no MVP, "Codex" é um agente do workspace que usa a API da OpenAI com o modelo `gpt-5.3-codex`. Integração com o **Codex CLI/agente** (execução de código em sandbox) foi avaliada e fica para a etapa 4, pelo mecanismo oficial disponível na época (SDK/servidor MCP do Codex), sempre com aprovação humana por ação. Não há acesso automático às memórias ou ferramentas das assinaturas ChatGPT/Claude.ai/Grok.
 

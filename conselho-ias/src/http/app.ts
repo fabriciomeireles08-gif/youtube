@@ -119,7 +119,7 @@ export function criarApp(o: OpcoesApp) {
   rota('POST', '/api/agentes', (c) => conf.criarAgente(db, c.corpo));
   rota('PUT', '/api/agentes/:slug', (c) => conf.atualizarAgente(db, c.params[0], c.corpo));
   rota('GET', '/api/provedores', () => conf.listarProvedores(db, cfg, env));
-  rota('POST', '/api/provedores', (c) => conf.criarProvedorCompativel(db, c.corpo));
+  rota('POST', '/api/provedores', (c) => conf.criarProvedorCompativel(db, c.corpo, env));
   rota('PUT', '/api/provedores/:slug', (c) => conf.atualizarProvedor(db, c.params[0], c.corpo));
   rota('PUT', '/api/provedores/:slug/precos', (c) => { conf.definirPreco(db, c.params[0], c.corpo); return { ok: true }; });
   rota('GET', '/api/integracoes', () => INTEGRACOES);
