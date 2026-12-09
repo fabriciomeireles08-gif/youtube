@@ -1,0 +1,31 @@
+# Modelo de dados
+
+Esquema em `src/migrations/001_inicial.sql`. Mudança de esquema só por nova migração numerada.
+
+```
+projeto 1─N sala 1─N sessao 1─N execucao 1─N mensagem
+                                    └──1─N sintese ──0─N decisao 1─N tarefa
+projeto 1─N memoria 1─N memoria_versao (imutável)
+projeto 1─N documento
+projeto N─N provedor  (compartilhamento: enviar_memoria, enviar_documentos, enviar_historico)
+provedor 1─N agente ; provedor 1─N modelo_preco
+auditoria (imutável) ; busca (índice FTS5) ; configuracao ; sessao_login
+```
+
+| Tabela | Finalidade | Regras no banco |
+|---|---|---|
+| `projeto` | Projetos e limite de gasto | nome único |
+| `sala`, `sessao` | Organização das conversas; sessão tem limite de rodadas (1–5) e de gasto | CHECK de rodadas |
+| `provedor` | API externa; guarda só o NOME da variável da chave, autorização e limite | tipo restrito |
+| `modelo_preco` | Preço por modelo com fonte e data de consulta | preços ≥ 0 |
+| `agente` | Papel configurado (função, instruções, provedor, modelo) | uma única coordenadora (índice único parcial) |
+| `execucao` | Pergunta + modo + participantes + status | status restrito |
+| `mensagem` | Pergunta, resposta, revisão ou síntese, com origem, status, tokens, custo estimado e real, tempo | chave de idempotência única; conteúdo imutável após finalizar (gatilho) |
+| `sintese` | Consensos, divergências, evidências, riscos, recomendação (JSON) e origem | — |
+| `decisao`, `tarefa` | Decisão final e plano de ação | status de tarefa restrito |
+| `memoria`, `memoria_versao` | Fatos/regras/decisões/fontes com data; histórico completo | histórico sem UPDATE/DELETE (gatilhos) |
+| `documento` | Arquivo (por SHA-256), texto extraído, alertas de injeção | — |
+| `compartilhamento` | Política de dados por projeto × provedor | — |
+| `auditoria` | Login, autorizações, chamadas reais, alterações | sem UPDATE/DELETE (gatilhos) |
+
+Preparação para colaboração futura: incluir `usuario`, `papel` e `projeto_membro`, e a coluna `criado_por` nas tabelas de conteúdo (etapa 4). Toda consulta já é filtrada por projeto, o que facilita aplicar permissão por projeto.

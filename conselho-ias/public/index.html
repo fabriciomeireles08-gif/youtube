@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conselho de IAs</title>
+  <link rel="icon" href="icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+  <script src="tema.js"></script>
+</head>
+<body>
+  <!-- Tela de entrada -->
+  <div id="tela-login" class="login" hidden>
+    <form id="form-login" class="cartao login-cartao">
+      <img src="icone.svg" alt="" width="48" height="48">
+      <h1>Conselho de IAs</h1>
+      <p class="mudo">Workspace privado</p>
+      <label>Senha <input type="password" id="senha" autocomplete="current-password" required></label>
+      <button class="primario" type="submit">Entrar</button>
+      <p id="login-erro" class="erro" role="alert"></p>
+    </form>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="topo">
+      <button class="icone so-movel" id="abrir-menu" aria-label="Projetos">☰</button>
+      <div class="marca"><img src="icone.svg" alt="" width="26" height="26"> <strong>Conselho de IAs</strong></div>
+      <div id="faixa-modo" class="faixa"></div>
+      <div class="topo-acoes">
+        <button class="icone so-movel" id="abrir-painel" aria-label="Painel">⚙</button>
+        <button class="icone" id="alternar-tema" title="Tema claro/escuro" aria-label="Alternar tema">☾</button>
+        <button class="secundario" id="sair">Sair</button>
+      </div>
+    </header>
+
+    <aside class="lateral" id="lateral">
+      <div class="lateral-topo">
+        <span class="titulo-secao">Projetos</span>
+        <button class="icone" id="novo-projeto" title="Novo projeto">＋</button>
+      </div>
+      <nav id="lista-projetos" class="projetos"></nav>
+    </aside>
+
+    <main class="centro">
+      <div id="cabecalho-sessao" class="cabecalho-sessao"></div>
+      <div id="conversa" class="conversa" aria-live="polite"></div>
+      <form id="compositor" class="compositor" hidden>
+        <div class="linha-modos" role="tablist">
+          <button type="button" class="modo" data-modo="individual">Individual</button>
+          <button type="button" class="modo" data-modo="comparacao">Comparação</button>
+          <button type="button" class="modo ativo" data-modo="conselho">Conselho</button>
+          <button type="button" class="modo" data-modo="execucao">Execução</button>
+          <span class="espaco"></span>
+          <label class="mini">Rodadas <select id="limite-rodadas"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+        </div>
+        <div id="participantes-escolha" class="chips"></div>
+        <div class="entrada">
+          <textarea id="pergunta" rows="3" placeholder="Escreva para o Conselho. Use @agente para direcionar (ex.: @grok @codex)."></textarea>
+          <button class="primario" id="enviar" type="submit">Enviar</button>
+        </div>
+        <div id="sugestoes-mencao" class="sugestoes" hidden></div>
+      </form>
+    </main>
+
+    <aside class="painel" id="painel">
+      <div class="abas" role="tablist">
+        <button class="aba ativa" data-aba="participantes">Participantes</button>
+        <button class="aba" data-aba="memoria">Memória</button>
+        <button class="aba" data-aba="arquivos">Arquivos</button>
+        <button class="aba" data-aba="integracoes">Integrações</button>
+      </div>
+      <div id="conteudo-painel" class="conteudo-painel"></div>
+    </aside>
+  </div>
+
+  <dialog id="dialogo" class="dialogo"><div id="dialogo-corpo"></div></dialog>
+  <div id="aviso" class="aviso" role="status" hidden></div>
+  <script src="marcacao.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
